@@ -4,7 +4,7 @@ This is an initial reference evaluator, not the Niyam v0.1 release. The strict p
 
 ## Implemented
 
-- Dependency-free Rust Cargo workspace, edition 2021, pinned Rust 1.85.1; first-party code forbids unsafe.
+- Dependency-free Rust Cargo workspace, edition 2024, pinned Rust 1.101.0; first-party code forbids unsafe.
 - Span-aware lexer and parser, ASCII identifiers, U64/Bool, immutable bindings, named pure functions, if/else, arithmetic/comparison/Boolean operators, short circuit.
 - Static name/type/arity/return checks, duplicate rejection and acyclic call graph. The checked wrapper contains the parsed AST, not a canonical typed/proof-carrying IR yet.
 - Checked interpreter: overflow, underflow, zero divisor and remainder produce explicit diagnostics. Only reached branches run.
@@ -15,7 +15,7 @@ This is an initial reference evaluator, not the Niyam v0.1 release. The strict p
 
 ## Local evidence
 
-Commands executed with Rust 1.85.1:
+Initial commands executed with Rust 1.85.1:
 - cargo fmt --all -- --check: passed.
 - cargo test --workspace --locked: 8 test functions passed (3 CLI integration, 5 evaluator suites with multiple positive/negative assertions).
 - cargo clippy --workspace --all-targets --locked -- -D warnings: passed.
@@ -24,6 +24,22 @@ Commands executed with Rust 1.85.1:
 
 Lean 4.19.0: `lean proofs/Core.lean` succeeded after correcting example proof tactics. The kernel reported no axioms for the three named theorems. These are theorems about the small closed-expression model, not proofs of the Rust implementation or all Niyam programs. No independent human audit or native performance benchmark has been performed.
 
+## Toolchain update — Rust 1.101.0
+
+Re-tested on Rust 1.101.0 (4fe83d837), Cargo 1.101.0, edition 2024: formatting check, all eight test functions, and Clippy with warnings denied passed. The square example still returned 25 with the UNVERIFIED notice. The exact stable release is pinned for reproducibility; review and re-test future stable upgrades rather than silently floating the toolchain. The separate Lean model and proof-coverage limitations are unchanged.
+
 ## Next
 
 Formalize typing, variables, lexical environments and acyclic function calls in Lean; define canonical typed IR; implement contract syntax with unbounded specification arithmetic and generate source-bound obligations; connect an independent checker before enabling strict build. Add correspondence tests and eventually a verified or independently validated lowering. Preserve fail-closed commands until then.
+
+## M1 second slice — proof-gated closed-main native builds
+
+This section supersedes earlier "strict commands unavailable"/"contracts rejected by parser" statements above, while preserving historical test evidence. Rust 1.101.0 and edition 2024 are included in this change.
+
+- Implemented closed-main proof bridge (`niyam-proof`): static checks, de Bruijn lexical lowering, independent Lean type checks, precondition true, body successful result, postcondition true. Rust evaluator proposes a witness; Lean checks the exact theorem with no axioms and a pinned checker version. Lean failure, timeout, missing checker, invalid contract, unsupported program and proof-policy mismatch block publication.
+- Initial contracts accept Boolean pure expressions, result in ensures and no body-local bindings/calls. Intermediate contract arithmetic uses mathematical Nat; literal lexer is still U64-limited. Function parameters and helper functions are accepted by the exploratory interpreter (without contracts) but not strict compilation. This prevents proving only the observed invocation while silently leaving universal helper obligations open.
+- `check` returns the checked result; `build` stages source, generated theorem, trusted Rust emitter code and native binary then publishes a unique bundle after success; `run` executes only this newly generated native binary. This is constant specialization of a closed pure main, not a general code generation engine.
+- `verify` replays source proof and checks exact generated text and recorded SHA-256 hashes; this detects ordinary file tampering but is not a signed attestation or proof of binary equivalence. An attacker who can rewrite the binary and its unsigned manifest can alter both. Never execute a supplied bundle in verify.
+- Proof checker uses bounded model inputs, proof heartbeats and external GNU timeout; trusted Lean/rustup/compiler binaries, GNU tools, OS/filesystem, frontend, lowering and emitter are explicit trust assumptions. Build only for Linux x86-64, native Rust standard library output; no size benchmark claimed.
+- Local validation on Rust 1.101.0 / Lean 4.19.0: 10 default test functions pass, 2 integrated tests run separately with the pinned checker (actual kernel accepts valid proof, rejects false pre/postconditions, undefined contracts and altered witness; native build/verify/run works and rejects artifact tampering). Formatting and Clippy clean. CI now includes the integral proof tests. See individual test cases for coverage; no independent reviewer/audit yet.
+- Future: canonical typed IR, source-to-model correspondence, universal parameterized functions, per-callee obligations, larger Nat literal syntax, artifact authentication/translation validation, and verified backend.

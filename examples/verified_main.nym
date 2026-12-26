@@ -1,0 +1,8 @@
+// A closed function with a checked natural-number postcondition.
+fn main() -> U64
+    requires true
+    ensures result == 42
+{
+    let x = 6;
+    x * 7
+}

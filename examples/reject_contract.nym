@@ -1,0 +1,5 @@
+fn main() -> U64
+    ensures result == 43
+{
+    42
+}

@@ -1,5 +1,17 @@
-# Mathematical model — first slice
+# Mathematical model — strict closed-main slice
 
-`Core.lean` specifies a small closed-expression language (checked U64 arithmetic, Boolean operators, comparisons, short circuit, conditional selection) and defines its evaluation as a total function returning a value or explicit fault. It includes determinism/total-outcome/bounded-numeric-value theorems for that model and concrete examples. Total outcome is not the same as fault-free successful evaluation. Theorems do not yet cover named functions, contracts, typed environments, the Rust AST, parser, or machine code.
+Core.lean specifies a typed closed-expression model with de Bruijn-indexed immutable variables, checked U64 arithmetic, Bool, conditionals, short circuit and let bindings. A separate contract evaluator uses natural-number arithmetic (no executable-width wrapping). The model defines a functional outcome relation and theorems about its determinism, total outcome including faults, and bounded successful numeric values. These general model theorems alone are not proofs of any Rust implementation.
 
-Run with pinned Lean 4.19.0: `cd proofs && lean Core.lean`. The next milestone must formalize typing, environments, calls, contracts, and prove correspondence or independently validate the lowered program. Never label the Rust interpreter as verified from this file alone.
+The Rust proof bridge embeds this module, translates a single statically checked closed main and its contracts into model expressions, and asks Lean to check one concrete theorem of six conjuncts:
+1. The body has its declared type.
+2. The precondition has Boolean type.
+3. The postcondition has Boolean type in a context containing the result type.
+4. The precondition evaluates to true.
+5. The body evaluates successfully to the proposed typed witness.
+6. The postcondition evaluates to true with that witness.
+
+The witness is proposed by an untrusted Rust evaluator; actual Lean acceptance requires all conjuncts and an axiom-free report. The generator never interpolates raw source identifiers or proof text into Lean. Parameters, helper functions, calls and contract literals above U64 are outside strict scope at present; natural-number intermediate contract arithmetic is supported. The parser and AST-to-model translation are still trusted, not formally proved. Thus source-model assurance is conditional on those trusted components.
+
+Run with pinned Lean 4.19.0: `cd proofs && lean Core.lean`. Integrated theorem and native bundle tests: `NIYAM_LEAN=/path/to/lean cargo test --workspace --locked -- --ignored` from repository root. Default proof checker uses PATH; pin the trusted executable using NIYAM_LEAN if necessary.
+
+The next slice must model universal function inputs, modular callees, unbounded contract literals, canonical typed IR and formal or independent source-lowering validation. No claim of general verified Rust or native binary equivalence.

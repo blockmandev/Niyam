@@ -16,3 +16,4 @@ path = "src/main.rs"
 niyam-syntax = { path = "../niyam-syntax" }
 niyam-core = { path = "../niyam-core" }
 niyam-eval = { path = "../niyam-eval" }
+niyam-proof = { path = "../niyam-proof" }

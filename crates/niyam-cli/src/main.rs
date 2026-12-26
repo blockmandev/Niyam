@@ -1,41 +1,54 @@
-use std::{env, fs, io::Read, process::ExitCode};
+mod native;
+use std::{env, path::Path, process::ExitCode};
 
-fn main() -> ExitCode {
+fn execute() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() != 2 {
+        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle>".into());
+    }
+    let path = Path::new(&args[1]);
+    if args[0] == "verify" {
+        native::verify(path)?;
         eprintln!(
-            "usage: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle>"
+            "PASS: source-model proof replay and recorded artifact hashes; native machine code not verified"
         );
-        return ExitCode::FAILURE;
+        return Ok(());
     }
+    let source = native::read_source(path, 65_536)?;
     match args[0].to_str() {
-        Some("check" | "build" | "run" | "verify") => {
-            eprintln!("E_PROOF_UNAVAILABLE: strict proof integration is not implemented; no verified output or executable produced");
-            return ExitCode::FAILURE;
-        }
-        Some("eval") => {}
-        _ => {
-            eprintln!("E_USAGE: unknown command");
-            return ExitCode::FAILURE;
-        }
-    }
-    // Host limit: avoid unbounded reads, even if the file changes while opened.
-    let mut source = String::new();
-    if let Err(e) =
-        fs::File::open(&args[1]).and_then(|file| file.take(65_537).read_to_string(&mut source))
-    {
-        eprintln!("E_IO: {e}");
-        return ExitCode::FAILURE;
-    }
-    let result = niyam_syntax::parse(&source)
-        .and_then(|program| niyam_core::check(program, true))
-        .and_then(|program| niyam_eval::evaluate_main(&program));
-    match result {
-        Ok(v) => {
+        Some("eval") => {
+            let program = niyam_core::check(niyam_syntax::parse(&source)?, true)?;
+            let result = niyam_eval::evaluate_main(&program)?;
             eprintln!("UNVERIFIED: reference evaluation only (no proof certificate)");
-            println!("{v}");
-            ExitCode::SUCCESS
+            println!("{result}");
         }
+        Some("check" | "build" | "run") => {
+            let proof = niyam_proof::check_source(&source)?;
+            eprintln!(
+                "PASS: Lean checked the closed source-model result and contracts (no axioms)"
+            );
+            if args[0] == "check" {
+                println!("{}", proof.value());
+            } else {
+                let bundle = native::build(&proof)?;
+                eprintln!(
+                    "Built via trusted Rust backend (machine code not formally verified): {}",
+                    bundle.display()
+                );
+                if args[0] == "run" {
+                    native::run(&bundle)?;
+                } else {
+                    println!("{}", bundle.display());
+                }
+            }
+        }
+        _ => return Err("E_USAGE: unknown command".into()),
+    }
+    Ok(())
+}
+fn main() -> ExitCode {
+    match execute() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE

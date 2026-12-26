@@ -1,11 +1,11 @@
 [workspace]
-members = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-cli"]
+members = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-cli", "crates/niyam-proof" ]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.85"
+edition = "2024"
+rust-version = "1.101"
 license = "Apache-2.0"
 
 [workspace.lints.rust]
