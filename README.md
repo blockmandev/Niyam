@@ -1,4 +1,4 @@
-<img width="2172" height="724" alt="NIYAM_ Mathematics-first, proof-driven code" src="https://github.com/user-attachments/assets/1619fa72-6684-49ca-b9a1-70006087792e" />
+<img width="2172" height="724" alt="NIYAM_ Mathematics-first, proof-driven code" src="https://github.com/user-attachments/assets/e9b8b952-f783-4618-8b78-b70c1d31aa19" />
 
 # Niyam
 
