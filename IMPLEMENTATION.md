@@ -137,3 +137,39 @@ Local evidence (Rust 1.101.0, Lean 4.19.0):
 No new third-party dependencies or unsafe Rust. Source-to-IR preservation
 in general, native semantics, native call ABI, external inputs, allocator
 correspondence and human security audit remain open.
+
+## M7.2 independent native calculation-byte validation
+
+Added opt-in build-native-checked/verify-native-checked. The existing
+runtime encoder exposes its calculation boundary, and the independent
+Lean Native.lean model decodes the literal executable bytes using abstract
+register, flag, stack and PC semantics. The concrete calculation result
+must agree with the source/stack witness; unknown encodings, invalid
+stack/register accesses and bad fault targets reject. The profile permits
+straight-line U64 operations, locals and inlined numeric helpers only.
+All required source, stack, native, named model and exact-byte-size proofs
+must be axiom-free. No new third-party dependencies or unsafe Rust.
+
+Local evidence (Rust 1.101.0 / Lean 4.19.0):
+- cargo fmt --all -- --check and Clippy with warnings denied: passed.
+- cargo test --workspace --locked: 22 standard test functions passed.
+- NIYAM_LEAN=/tmp/niyam-tools/lean/bin/lean cargo test --workspace --locked -- --ignored:
+  all 12 explicit integration/proof test functions passed (34 total).
+- concatenated Core.lean + Runtime.lean + Native.lean: checked, all ten
+  named native-model theorems reported no axioms.
+- Six positive native-byte profile fixtures executed and produced the
+  expected output; unsupported branch/Boolean and overflowing source
+  rejected. Rejected insufficient budget, missing checker, modified proof
+  and changed executable. Independent decoder rejected five deliberately
+  changed calculation/fault bytes (opcode, operand, guard target, unknown
+  opcode and stub). An adapter-only mutation demonstrates the deliberate
+  scope boundary: native_ok can still pass, CLI exact regeneration rejects.
+- native-checked-size.sh: 302-byte add helper, 309-byte straight-line
+  multiplication; both match runtime-profile executable SHA-256 hashes.
+  No extra executable bytes from the external certificate.
+
+This is concrete validation of a modeled region, not full x86/ELF/ABI
+verification, generic translation preservation or native allocation
+verification. The proof does not cover general control flow, the loader or
+output adapter; native decoder semantics, real stack mapping, parser,
+serialization, OS and toolchain remain trust assumptions. No human audit.

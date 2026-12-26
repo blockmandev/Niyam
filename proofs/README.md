@@ -26,3 +26,6 @@ Memory.lean is the separate M2.1 model. Run `lean proofs/Memory.lean` with the p
 
 ## Experimental runtime stack model
 Runtime.lean depends on Core.lean; concatenate the two files and check with pinned Lean. The runtime certificate checks execution of the concrete structured stack IR from an empty stack to the singleton source witness and requires both source and runtime theorems to have no axioms. It does not prove x86 encoding. See RUNTIME_BACKEND.md.
+
+## Native calculation byte model
+Native.lean is appended after Core.lean and Runtime.lean. It defines a bounded independent decoder/semantics for the straight-line unsigned x86-64 subset. The source, stack and decoded calculation results share the same numeric witness; the byte budget remains separate. General arithmetic lemmas and the concrete native_ok proof are required to be axiom-free. The actual loader and output adapter are not modeled. See NATIVE_VERIFICATION.md.

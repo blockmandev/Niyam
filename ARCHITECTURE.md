@@ -14,6 +14,8 @@ The experimental tiny profile uses a separate safe-Rust direct ELF encoder for t
 
 The experimental runtime profile separately lowers the proved closed source into a structured stack IR, checks the concrete IR result against the source witness in Lean, encodes native arithmetic/control flow and rechecks the byte budget. Machine encoding, stack layout and syscall adapter remain trusted. See RUNTIME_BACKEND.md.
 
+The experimental native-checked profile adds an independent Lean decoder of actual emitted calculation bytes, with concrete stack-result agreement and generic arithmetic lemmas. The calculation boundary, ELF loader and output adapter remain trusted. See NATIVE_VERIFICATION.md.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).

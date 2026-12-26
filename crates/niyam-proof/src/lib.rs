@@ -5,6 +5,8 @@ use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
 mod binary_size;
 pub use binary_size::check_binary_size;
 mod memory;
+mod native_bytes;
+pub use native_bytes::check_native_bytes;
 pub mod runtime;
 mod universal;
 pub use memory::check_memory_source;

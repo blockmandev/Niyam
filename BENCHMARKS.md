@@ -94,3 +94,21 @@ Runtime executables perform the stack operations and output conversion on
 launch; proof validation and the closed-result witness are still computed
 at build time. No external inputs or general function ABI are implemented.
 No claim of speed or application-size superiority.
+
+## M7.2 — native computation byte validation overhead
+
+Measured on the same Linux x86-64 host, Rust 1.101.0 and Lean 4.19.0.
+Both profiles were built, verified and executed; stdout matched the
+reference output. This experiment measures overhead of the additional
+native calculation certificate, not language-wide performance.
+
+| Fixture | Runtime profile | Native-checked profile |
+| --- | ---: | ---: |
+| Universal add helper | 302 bytes | 302 bytes |
+| Straight-line locals and multiplication | 309 bytes | 309 bytes |
+
+Both pairs have identical SHA-256 executable hashes. Native validation adds
+zero bytes to these executable files; the external proof bundle grows.
+Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/native-checked-size.sh`.
+[Raw results](benchmarks/native-checked-size-linux-x86_64.tsv).
+The source programs remain closed and the native output adapter is trusted.

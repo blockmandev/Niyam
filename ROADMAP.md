@@ -46,6 +46,8 @@ Incremental dependency/proof invalidation, verified or independently validated t
 
 M7.1 adds a structured stack IR with concrete source-result agreement checked by Lean and an opt-in native runtime encoder for closed expressions. The encoder remains trusted. See RUNTIME_BACKEND.md. Runtime input quantification, formal native instruction semantics, generalized proof-preserving lowering, ABI and allocator correspondence remain open.
 
+M7.2 independently decodes actual emitted bytes for a straight-line unsigned calculation subset and checks the concrete result against the source/stack witness. General add/sub/mul arithmetic-agreement lemmas are axiom-free; the output adapter and general branches remain outside the model. See NATIVE_VERIFICATION.md.
+
 Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
 
 ## Future application target — blockchain and contracts (not scheduled)
