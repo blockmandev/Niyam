@@ -1,0 +1,45 @@
+# Niyam roadmap and acceptance gates
+
+No calendar promises. Each milestone is gated by implementation, tests, evidence and maintainer review. Design documents are not evidence of a working compiler.
+
+## M0 — foundation (current)
+
+Review language specification, architecture, memory/security and interoperability models; agree on license, repository layout and naming. Resolve normative conflicts; log decisions. Acceptance: specification versioned, v0.1 scope explicit, trust claims accurately bounded.
+
+## M1 — minimal deterministic language (v0.1)
+
+- Implement span-aware lexer/parser, resolver and type checker (U64, Bool, functions, immutable bindings and conditionals).
+- Canonical typed IR and checked reference evaluator. Reject recursion/call cycles and unsupported syntax.
+- Formal Lean AST/model, semantics and proofs of determinism and totality/safety for the accepted fragment; modular pre/postconditions and checked overflow/divisor/call obligations.
+- Independent proof validation; Rust emission, pinned toolchain, executable and manifest.
+- CLI check/build/run/verify with structured diagnostics and fail-closed output.
+
+Acceptance fixtures: square(5)=25; add1(41)=42; Bool result; branch-guarded division; short-circuit invalid RHS not reached; reject wrong type, duplicate name, missing function, recursive call graph, false postcondition, unguarded overflow/underflow/divide by zero, callee precondition violation, false main precondition, malformed/missing certificate, solver failure and stale cache. Test interpreter vs compiled outputs across boundary values and generated supported programs. Verify build fails without fresh proofs and that artifacts record trusted Rust backend. Publish proof statements and remaining gaps. No heap/IO/async/imports, no end-to-end verified binary claim.
+
+## M2 — ownership (v0.2)
+
+Formalize bounded buffers, linear owners, transfer/release, scoped borrows and explicit failure cleanup. Prove relevant preservation and scoped cleanup properties; test all negative fixtures in MEMORY_MODEL.md. Add capability groundwork. Gate on tested/proved invariants of the supported model, not a blanket guarantee.
+
+## M3 — Rust reuse (v0.3)
+
+Pinned package graph, explicit interfaces, pure wrapper demo and trust manifest; isolation prototype for untrusted libraries. Gate on RUST_INTEROP.md acceptance, no implicit contract assumptions or unrestricted untrusted build steps.
+
+## M4 — effects and security (v0.4)
+
+Typed capability access, deterministic event model, resource quotas, sandbox policies, replay and hostile input tests. Gate on threat-model review, actual platform enforcement and documented trusted base.
+
+## M5 — concurrency (v0.5)
+
+Specify one supported deterministic concurrency model, cancellation and resource ownership across tasks. Prove or explicitly bound race/deadlock/termination claims. Test schedule/replay and cancellation cases. No blanket support for arbitrary Rust async.
+
+## M6 — optimization (v0.6)
+
+Incremental dependency/proof invalidation, verified or independently validated transformations, measured cold/warm builds and native performance/size. Gate on semantic equivalence tests, cache invalidation and published benchmark reports.
+
+## M7 — verified backend research (v0.7+)
+
+Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
+
+## v1.0 readiness (not scheduled)
+
+Versioned language compatibility policy; independent security review; clear runtime/dependency trust coverage; repeatable release pipeline, documented standard library and interop subset; reproducible proof/benchmark artifacts. Publish known limitations. No 100% security claim.

@@ -1,0 +1,60 @@
+# Niyam compiler architecture — proposed
+
+## Goals and boundaries
+
+Rust implementation, Linux x86-64 first, Cargo workspace, independent formal model in Lean 4. Initial output is Rust source compiled by a pinned rustc toolchain. No resident proof runtime or required language compiler in the final application. Native size and compile-time claims require measurement. No custom verified optimizer, standard library, async or foreign bridge is implemented yet.
+
+## Pipeline
+
+1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).
+2. Lexer/parser produce span-annotated AST or diagnostics. No code executes during parsing.
+3. Resolver/type checker builds a canonical typed core IR, statically resolves calls, rejects cycles and invalid syntax/types.
+4. Reference model defines precise evaluation and well-formedness. Formalization serializes the actual canonical program for proof checking.
+5. Obligation generator emits definedness, safety, callee preconditions, postconditions and termination obligations. Proof search uses Lean tactics and optionally Z3; neither an AI response nor a bare SMT verdict is a certificate.
+6. Independent checker validates proof terms with a pinned Lean kernel and reviewed axiom policy. Reject unknown/timeout/unsupported cases. Return structured checked coverage and model hashes, not just a boolean.
+7. Rust emitter generates semantics-preserving code using checked operations until check removal is explicitly justified. Compile via pinned rustc/Cargo using argument arrays, clean build directories, and controlled environment. A runner exposes value separately from OS exit status; do not truncate U64 results into process codes. Any output adapter is trusted platform glue.
+8. Emit executable and separate build manifest/certificate bundle with hashes of source, IR, proof terms, model, compiler, flags, target and binary. Binary hash binds provenance only; source proofs do not yet prove machine code.
+
+```mermaid
+flowchart TD
+ A[Source] --> B[Parser and typed IR]
+ B --> C[Formal model and obligations]
+ C --> D[Proof search]
+ D --> E[Independent proof checker]
+ E -->|accepted| F[Rust emitter and rustc]
+ E -->|rejected| G[Diagnostics]
+ F --> H[Native executable and certificate bundle]
+```
+
+## Target workspace (create incrementally)
+
+| Module | Responsibility |
+|---|---|
+| niyam-cli | check, build, run, verify, diagnostics |
+| niyam-syntax | lexer, parser, AST and source spans |
+| niyam-core | typed IR, resolver, type checking, canonical encoding |
+| niyam-eval | checked reference interpreter |
+| niyam-proof | generate obligations and search for proofs |
+| niyam-verify | independent checker orchestration, axiom policy, proof manifest |
+| niyam-codegen | Rust target and toolchain adapter |
+| niyam-ownership | later: linear resource and lifetime analysis |
+| niyam-effects | later: capabilities and state transitions |
+| niyam-interop | later: Rust metadata and adapters |
+| niyam-pkg | later: locked package resolution and artifact cache |
+| proofs/ | Lean semantics, theorems and proof integration |
+| tests/ | acceptance, negative, differential and adversarial fixtures |
+| benchmarks/ | reproducible harness, raw results and report |
+
+Do not create empty crates solely to match this table. Keep dependencies one-directional: syntax → core → evaluation/proof/codegen (arrows denote data flow, not import direction). The checker trusts neither codegen output nor solver claims. Do not make proof search a dependency of the executable.
+
+## CLI design
+
+niyam check <file> checks syntax, types and proof obligations; niyam build <file> emits an executable only after required proofs pass; niyam run <file> executes a verified build; niyam verify <bundle> rechecks available certificates and artifact hashes. Define exit 0 success, nonzero failure with machine-readable diagnostic code and source span when available. Failed verification must not leave a stale artifact that appears current. Build output stays in a temporary staging location before atomic publication.
+
+## Caching and optimization
+
+Cache keys include actual normalized IR, model/checker version, proof policy, dependency hashes, target and relevant flags. Revalidate certificates on cache reuse; corrupt/stale artifacts fail closed. Start with no custom optimizer. Later introduce versioned proof-preserving transformations, independent validation and incremental invalidation. Profiles minimal and performance change optimization, never bypass checks.
+
+## Long-term backend
+
+Investigate a verified typed IR and machine-code lowering (inspired by Rattle/CompCert), with translation validation as an intermediate milestone. Explicitly model arithmetic, calling convention, allocator and platform assumptions; refine the source theorem down to emitted bytes only when each link is proved. Rust and LLVM are trusted tools in the bootstrap phase.
