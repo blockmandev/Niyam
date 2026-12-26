@@ -71,13 +71,13 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | Planned |
+| M7 — Verified compiler backend | M7.1 concrete stack-result prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
 ## Ultra-small native executable — experimental M6.1
 
-Latest local suite: **27/27 test functions passed** (19 standard and 8 explicit integration/proof tests).
+M6.1 local suite: **27/27 test functions passed** (19 standard and 8 explicit integration/proof tests).
 
 **222 bytes** for the same proved closed program that prints `42` plus a newline.
 No linked standard runtime, proof engine, assembler or linker is required
@@ -110,6 +110,31 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-tiny target/n
 An insufficient budget rejects the build. The encoder remains trusted;
 instruction semantics and native allocator correspondence are not proved.
 See [tiny backend specification](TINY_BACKEND.md).
+
+## Native runtime computation — experimental M7.1
+
+Latest full local suite: **31/31 test functions passed** (21 standard and 10 explicit integration/proof tests).
+
+The new opt-in runtime profile executes actual native arithmetic, locals,
+conditional branches, short-circuit logic and inlined pure helper calls.
+Lean checks the original source theorem and the concrete structured stack
+IR against the same result witness; a separate theorem checks the exact
+binary size. The constant-output 222-byte profile remains available.
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-runtime examples/runtime_arithmetic.nym 512
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-runtime target/niyam/runtime-build-... 512
+```
+
+Measured actual runtime executables (Linux x86-64):
+
+| Fixture | Specialized profile | Runtime profile |
+| --- | ---: | ---: |
+| Universal add helper | 222 B | 302 B |
+| Conditional multiplication with locals | 222 B | 352 B |
+
+The runtime program is still closed and the x86 instruction encoder is
+trusted, not formally verified. See [runtime backend specification](RUNTIME_BACKEND.md).
 
 ## Design principles
 

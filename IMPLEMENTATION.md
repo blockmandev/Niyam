@@ -105,3 +105,35 @@ compiler/lowering, ELF encoder, byte serialization, syscall and OS remain
 trusted. Only closed U64/Bool results, not general executable runtime
 computations or real memory allocations, are supported by tiny emission.
 No human audit or measured runtime performance.
+
+## M7.1 experimental runtime structured stack backend
+
+Added the opt-in build-runtime/verify-runtime commands, safe Rust structured
+stack lowering, Lean stack-result certificate, x86-64 machine encoding and
+runtime output conversion. The checker requires axiom-free reports for both
+the source theorem and concrete runtime IR result, plus a separate exact
+byte-count proof. Inlined supported helper calls and short-circuit branches
+execute native instructions; user contracts are erased only after the
+existing source proof gate. This is not a machine-code correctness theorem.
+
+Local evidence (Rust 1.101.0, Lean 4.19.0):
+- cargo fmt --all -- --check: passed.
+- cargo clippy --workspace --all-targets --locked -- -D warnings: passed.
+- cargo test --workspace --locked: 21 test functions passed, 10 ignored.
+- NIYAM_LEAN=/tmp/niyam-tools/lean/bin/lean cargo test --workspace --locked -- --ignored:
+  all 10 explicit proof/integration test functions passed (31 total).
+- concatenated Core.lean + Runtime.lean: checked; runtime determinism theorem
+  reported no axioms.
+- Nine source fixtures matched both the Lean-checked reference result and
+  actual executed native stdout. Eighteen direct opcode cases exercised
+  arithmetic/comparisons and five fault exits (overflow, underflow, zero divisor).
+- Invalid source, missing checker, insufficient size budget, same-length
+  binary mutation and runtime proof mutation rejected; repeated builds
+  regenerated identical bytes. False runtime stack theorem rejected by Lean.
+- runtime-size.sh: universal add 302 bytes, conditional multiplication
+  352 bytes; the existing constant profile remains 222 bytes for both.
+  Raw hashes and exact reproduction script in benchmarks/.
+
+No new third-party dependencies or unsafe Rust. Source-to-IR preservation
+in general, native semantics, native call ABI, external inputs, allocator
+correspondence and human security audit remain open.

@@ -74,3 +74,23 @@ C++, Rust and assembly builds do not prove source correctness. Go toolchain
 was unavailable; Zig, Blood and Rattle were not benchmarked. Do not infer
 language-wide superiority, memory safety, performance, or size for real
 applications from a constant-output fixture.
+
+## M7.1 — actual native runtime operations
+
+Measured on the same Linux x86-64 host, Rust 1.101.0 and Lean 4.19.0.
+Every build was proof checked, verified again, and run; stdout matched
+the reference check output byte-for-byte. The earlier C/Rust/assembly
+comparison is a constant-output fixture and must not be treated as a
+runtime-arithmetic benchmark.
+
+| Fixture | Constant-output ELF | Runtime-computing ELF |
+| --- | ---: | ---: |
+| Universal add helper (inlined) | 222 bytes | 302 bytes |
+| Local values, comparison, conditional multiply | 222 bytes | 352 bytes |
+
+Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/runtime-size.sh`.
+[Raw results with hashes](benchmarks/runtime-size-linux-x86_64.tsv).
+Runtime executables perform the stack operations and output conversion on
+launch; proof validation and the closed-result witness are still computed
+at build time. No external inputs or general function ABI are implemented.
+No claim of speed or application-size superiority.

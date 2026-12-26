@@ -23,3 +23,6 @@ See [UNIVERSAL_PROOFS.md](../UNIVERSAL_PROOFS.md). Numeric helper theorems quant
 ## Experimental bounded ownership model
 
 Memory.lean is the separate M2.1 model. Run `lean proofs/Memory.lean` with the pinned checker. The model has axiom-free accounting, scope cleanup, prefix-budget and permission/range-predicate lemmas. The generated closed trace theorem must prove a successful run, prefix bounds and final cleanup. See [memory prototype](../MEMORY_PROTOTYPE.md) for semantics, tests and limitations. No native heap correspondence is established.
+
+## Experimental runtime stack model
+Runtime.lean depends on Core.lean; concatenate the two files and check with pinned Lean. The runtime certificate checks execution of the concrete structured stack IR from an empty stack to the singleton source witness and requires both source and runtime theorems to have no axioms. It does not prove x86 encoding. See RUNTIME_BACKEND.md.

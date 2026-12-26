@@ -5,6 +5,7 @@ use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
 mod binary_size;
 pub use binary_size::check_binary_size;
 mod memory;
+pub mod runtime;
 mod universal;
 pub use memory::check_memory_source;
 use std::{
@@ -263,6 +264,9 @@ fn tool_output(path: &std::ffi::OsStr, args: &[&std::ffi::OsStr]) -> Result<Outp
     })
 }
 fn check_text(text: &str, lean: &std::ffi::OsStr) -> Result<(), Diagnostic> {
+    check_reports(text, lean, &[AXIOM_REPORT])
+}
+fn check_reports(text: &str, lean: &std::ffi::OsStr, reports: &[&str]) -> Result<(), Diagnostic> {
     let dir = Scratch::create(&env::temp_dir(), "niyam-proof")
         .map_err(|e| err("E_PROOF_IO", e.to_string()))?;
     let version = tool_output(lean, &[std::ffi::OsStr::new("--version")])?;
@@ -280,7 +284,11 @@ fn check_text(text: &str, lean: &std::ffi::OsStr) -> Result<(), Diagnostic> {
     fs::write(&file, text).map_err(|e| err("E_PROOF_IO", e.to_string()))?;
     let out = tool_output(lean, &[file.as_os_str()])?;
     let stdout = String::from_utf8_lossy(&out.stdout);
-    if !out.status.success() || !stdout.lines().any(|line| line.trim() == AXIOM_REPORT) {
+    if !out.status.success()
+        || !reports
+            .iter()
+            .all(|report| stdout.lines().any(|line| line.trim() == *report))
+    {
         let summary: String = format!("{stdout}\n{}", String::from_utf8_lossy(&out.stderr))
             .chars()
             .take(1200)

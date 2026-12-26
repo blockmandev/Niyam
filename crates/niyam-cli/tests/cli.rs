@@ -255,3 +255,114 @@ fn tiny_proof_budget_and_tamper_gate() {
         assert_eq!(result.stdout, expected.as_bytes());
     }
 }
+
+#[test]
+fn runtime_missing_checker_fails_closed() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-runtime-test").unwrap();
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/runtime_arithmetic.nym"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-runtime", source, "512"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(!temp.path().join("target/niyam").exists());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn runtime_differential_budget_and_replay() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-runtime-test").unwrap();
+    let cli = env!("CARGO_BIN_EXE_niyam");
+    let invoke = |args: &[&str]| {
+        Command::new(cli)
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(
+        temp.path().join("test.nym"),
+        "fn main() -> U64 { 18446744073709551615 + 1 }",
+    )
+    .unwrap();
+    assert!(
+        !invoke(&["build-runtime", "test.nym", "512"])
+            .status
+            .success()
+    );
+    assert!(!temp.path().join("target/niyam").exists());
+    let fixtures = [
+        (
+            "fn main() -> U64 { let a = 7; let b = 6; if a > b { a * b } else { 0 } }",
+            "42",
+        ),
+        ("fn main() -> U64 { if false { 1 / 0 } else { 42 } }", "42"),
+        ("fn main() -> Bool { false && (1 / 0 == 0) }", "false"),
+        ("fn main() -> Bool { true || (1 / 0 == 0) }", "true"),
+        ("fn main() -> Bool { !false }", "true"),
+        (
+            "fn main() -> U64 { 18446744073709551615 / 1 }",
+            "18446744073709551615",
+        ),
+        ("fn main() -> U64 { 0 * 42 }", "0"),
+        (include_str!("../../../examples/universal_add.nym"), "42"),
+        (
+            "fn f(x: U64, y: U64) -> U64 requires x <= 20 && y <= 22 ensures result == x + y { x + y } fn main() -> U64 { let a = 20; f(a,22) }",
+            "42",
+        ),
+    ];
+    let mut first = true;
+    for (source, expected) in fixtures {
+        fs::write(temp.path().join("test.nym"), source).unwrap();
+        let reference = invoke(&["check", "test.nym"]);
+        assert!(
+            reference.status.success(),
+            "{}",
+            String::from_utf8_lossy(&reference.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&reference.stdout).trim(), expected);
+        let out = invoke(&["build-runtime", "test.nym", "512"]);
+        assert!(
+            out.status.success(),
+            "{}: {}",
+            source,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let bundle = String::from_utf8(out.stdout).unwrap();
+        let bundle = bundle.trim();
+        let path = temp.path().join(bundle).join("program");
+        let data = fs::read(&path).unwrap();
+        let native = Command::new(&path).output().unwrap();
+        assert!(native.status.success());
+        assert_eq!(native.stdout, reference.stdout);
+        if first {
+            first = false;
+            assert!(invoke(&["verify-runtime", bundle, "512"]).status.success());
+            let budget = (data.len() - 1).to_string();
+            let rejected = invoke(&["build-runtime", "test.nym", &budget]);
+            assert!(!rejected.status.success());
+            assert!(rejected.stdout.is_empty());
+            let mut changed = data.clone();
+            changed[200] ^= 1;
+            fs::write(&path, changed).unwrap();
+            assert!(!invoke(&["verify-runtime", bundle, "512"]).status.success());
+            fs::write(&path, data.clone()).unwrap();
+            let next = invoke(&["build-runtime", "test.nym", "512"]);
+            assert!(next.status.success());
+            let next = String::from_utf8(next.stdout).unwrap();
+            assert_eq!(
+                fs::read(temp.path().join(next.trim()).join("program")).unwrap(),
+                data
+            );
+            fs::write(temp.path().join(bundle).join("runtime.lean"), "tampered").unwrap();
+            assert!(!invoke(&["verify-runtime", bundle, "512"]).status.success());
+        }
+    }
+}
