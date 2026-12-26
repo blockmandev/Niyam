@@ -2,11 +2,11 @@
 
 No calendar promises. Each milestone is gated by implementation, tests, evidence and maintainer review. Design documents are not evidence of a working compiler.
 
-## M0 — foundation (current)
+## M0 — foundation
 
 Review language specification, architecture, memory/security and interoperability models; agree on license, repository layout and naming. Resolve normative conflicts; log decisions. Acceptance: specification versioned, v0.1 scope explicit, trust claims accurately bounded.
 
-## M1 — minimal deterministic language (v0.1)
+## M1 — minimal deterministic language (v0.1, in progress)
 
 - Implement span-aware lexer/parser, resolver and type checker (U64, Bool, functions, immutable bindings and conditionals).
 - Canonical typed IR and checked reference evaluator. Reject recursion/call cycles and unsupported syntax.
@@ -39,6 +39,10 @@ Incremental dependency/proof invalidation, verified or independently validated t
 ## M7 — verified backend research (v0.7+)
 
 Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
+
+## Future application target — blockchain and contracts (not scheduled)
+
+After core, ownership and effects milestones, investigate a restricted deterministic execution profile/VM. Specify canonical transaction encoding, state transitions, fixed-width precision, linear asset ownership, deterministic gas and storage accounting, explicit ordered environment events, and contract deployment/upgrade semantics. All validators must use the same versioned state-transition rules. Foreign code and host calls must not introduce nondeterminism or uncontrolled authority. Verify financial invariants against stated specifications; protocol consensus, crypto, network availability and economic security need separate models and review. No blockchain or token implementation is part of M1.
 
 ## v1.0 readiness (not scheduled)
 

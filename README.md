@@ -4,7 +4,7 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: specification / pre-implementation.** There is no released compiler, audited runtime, measured performance result, or end-to-end security proof yet. All syntax below is illustrative until implemented.
+**Status: M1 reference-evaluator prototype.** The initial contract-free Rust subset evaluates pure U64/Bool programs with checked arithmetic and static name/type/call-cycle checks. A separate Lean closed-expression model is available; it is not yet linked to the Rust AST. No verified native build, released compiler, audited runtime, measured performance result or end-to-end security proof exists.
 
 ## Design principles
 
@@ -30,7 +30,18 @@ fn main() -> U64 {
 }
 ```
 
-The intended result is 25. In strict mode the precondition and overflow obligations must be discharged; proof and specification arithmetic is mathematical, while executable U64 arithmetic is explicitly bounded. This example is not executable yet.
+The contract syntax above remains illustrative and is currently rejected. The intended result is 25. In strict mode the precondition and overflow obligations must be discharged; proof and specification arithmetic is mathematical, while executable U64 arithmetic is explicitly bounded. This example is not executable yet.
+
+## Try the prototype
+
+Install the pinned Rust toolchain (see rust-toolchain.toml), then run:
+
+```sh
+cargo test --workspace --locked
+cargo run --locked -p niyam-cli -- eval examples/square.nym
+```
+
+The evaluator prints 25 and an UNVERIFIED notice. The strict check/build/run/verify commands fail closed until source-bound proof validation is implemented. See [implementation status](IMPLEMENTATION.md) and [the Lean model](proofs/README.md).
 
 ## First milestone
 
@@ -53,4 +64,4 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 
 ## License
 
-A project license has not yet been selected. Apache-2.0 is proposed for maintainer review. No open-source license grant is implied by public repository visibility.
+[Apache License 2.0](LICENSE).

@@ -1,0 +1,8 @@
+// Reference evaluator demonstration; not a verified executable.
+fn square(x: U64) -> U64 {
+    x * x
+}
+
+fn main() -> U64 {
+    square(5)
+}

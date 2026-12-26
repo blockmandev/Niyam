@@ -1,0 +1,29 @@
+# Implementation status — M1, first slice
+
+This is an initial reference evaluator, not the Niyam v0.1 release. The strict proof pipeline is still incomplete.
+
+## Implemented
+
+- Dependency-free Rust Cargo workspace, edition 2021, pinned Rust 1.85.1; first-party code forbids unsafe.
+- Span-aware lexer and parser, ASCII identifiers, U64/Bool, immutable bindings, named pure functions, if/else, arithmetic/comparison/Boolean operators, short circuit.
+- Static name/type/arity/return checks, duplicate rejection and acyclic call graph. The checked wrapper contains the parsed AST, not a canonical typed/proof-carrying IR yet.
+- Checked interpreter: overflow, underflow, zero divisor and remainder produce explicit diagnostics. Only reached branches run.
+- `niyam eval <file>` is deliberately exploratory and emits an UNVERIFIED notice. `check`, `build`, `run`, and `verify` always fail closed until proof integration exists. No native Niyam executable is produced.
+- Separate pinned Lean 4.19.0 closed-expression model with determinism of the functional evaluation relation, totality of outcomes (including faults), and numeric result bound by construction. It is not yet connected to Rust execution.
+- Host implementation limits: 64 KiB source, 512 lexical tokens, 48 parser nesting units, 100,000 evaluator steps, and 128 evaluator depth units. Inputs exceeding limits are rejected, not treated as mathematically impossible.
+- Contracts intentionally rejected (E_UNSUPPORTED). No arithmetic proof of arbitrary input functions yet; evaluation checks only executed concrete paths.
+
+## Local evidence
+
+Commands executed with Rust 1.85.1:
+- cargo fmt --all -- --check: passed.
+- cargo test --workspace --locked: 8 test functions passed (3 CLI integration, 5 evaluator suites with multiple positive/negative assertions).
+- cargo clippy --workspace --all-targets --locked -- -D warnings: passed.
+- cargo run --locked -p niyam-cli -- eval examples/square.nym: stdout 25, UNVERIFIED notice.
+- cargo run --locked -p niyam-cli -- build examples/square.nym: failed as intended, E_PROOF_UNAVAILABLE.
+
+Lean 4.19.0: `lean proofs/Core.lean` succeeded after correcting example proof tactics. The kernel reported no axioms for the three named theorems. These are theorems about the small closed-expression model, not proofs of the Rust implementation or all Niyam programs. No independent human audit or native performance benchmark has been performed.
+
+## Next
+
+Formalize typing, variables, lexical environments and acyclic function calls in Lean; define canonical typed IR; implement contract syntax with unbounded specification arithmetic and generate source-bound obligations; connect an independent checker before enabling strict build. Add correspondence tests and eventually a verified or independently validated lowering. Preserve fail-closed commands until then.
