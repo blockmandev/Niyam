@@ -1,4 +1,5 @@
 <img width="2172" height="724" alt="NIYAM_ Mathematics-first, proof-driven code" src="https://github.com/user-attachments/assets/1619fa72-6684-49ca-b9a1-70006087792e" />
+
 # Niyam
 
 **A language governed by mathematics.**
