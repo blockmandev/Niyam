@@ -38,7 +38,12 @@ fn image(value: Value) -> Vec<u8> {
     code[13..17].copy_from_slice(&distance.to_le_bytes());
     code[18..22].copy_from_slice(&(payload.len() as u32).to_le_bytes());
     code[27] = payload.len() as u8; // U64 decimal + newline <= 21 bytes
-    let size = ENTRY + code.len() as u64 + payload.len() as u64;
+    code.extend(payload.bytes());
+    elf(&code)
+}
+
+pub(crate) fn elf(code: &[u8]) -> Vec<u8> {
+    let size = ENTRY + code.len() as u64;
 
     let mut out = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     macro_rules! le {
@@ -75,8 +80,7 @@ fn image(value: Value) -> Vec<u8> {
         le!(0u64);
     }
     le!(16u64);
-    out.extend(code);
-    out.extend(payload.bytes());
+    out.extend_from_slice(code);
     out
 }
 
@@ -91,14 +95,14 @@ pub fn budget(arg: &std::ffi::OsStr) -> Result<u64> {
         .map_err(|_| "E_BINARY_BUDGET: invalid U64 limit".into())
 }
 
-fn target() -> Result<()> {
+pub(crate) fn target() -> Result<()> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err("E_TARGET: tiny backend requires Linux x86-64".into());
     }
     Ok(())
 }
 
-fn bytes(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     regular_file(path, MAX_BINARY)?;
     let mut data = Vec::new();
     fs::File::open(path)?

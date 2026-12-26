@@ -42,7 +42,9 @@ M6.1 implements opt-in direct ELF emission for the proved closed-result fragment
 
 Incremental dependency/proof invalidation, verified or independently validated transformations, measured cold/warm builds and native performance/size. Gate on semantic equivalence tests, cache invalidation and published benchmark reports.
 
-## M7 — verified backend research (v0.7+)
+## M7 — verified backend research (v0.7+, experimental slice in progress)
+
+M7.1 adds a structured stack IR with concrete source-result agreement checked by Lean and an opt-in native runtime encoder for closed expressions. The encoder remains trusted. See RUNTIME_BACKEND.md. Runtime input quantification, formal native instruction semantics, generalized proof-preserving lowering, ABI and allocator correspondence remain open.
 
 Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
 
