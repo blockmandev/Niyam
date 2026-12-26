@@ -1,6 +1,6 @@
 # Niyam language specification — draft 0.1
 
-Status: proposed normative semantics. A strict closed-main subset now generates and checks concrete source-model theorems in Lean; parser and lowering are trusted. The native constant-result Rust emitter is not formally verified. Full modular v0.1 contracts remain pending; see IMPLEMENTATION.md. Changes to normative rules require maintainer review and a specification revision. Examples are design examples, not compiled programs.
+Status: proposed normative semantics. Strict mode now generates concrete source-model main proofs and universal interval-based numeric helper theorems; parser/lowering remain trusted. The native constant-result Rust emitter is not formally verified. Full modular v0.1 contracts remain pending; see UNIVERSAL_PROOFS.md and IMPLEMENTATION.md.
 
 ## 1. Semantic foundation
 

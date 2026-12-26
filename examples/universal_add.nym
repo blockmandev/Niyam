@@ -1,0 +1,10 @@
+fn add1(x: U64) -> U64
+    requires x < 18446744073709551615
+    ensures result == x + 1
+{
+    x + 1
+}
+
+fn main() -> U64 {
+    add1(41)
+}

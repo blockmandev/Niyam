@@ -55,7 +55,7 @@ fn strict_native_build_and_tamper_rejection() {
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-test").unwrap();
     let good = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/verified_main.nym"
+        "/../../examples/universal_add.nym"
     );
     let bad = concat!(
         env!("CARGO_MANIFEST_DIR"),

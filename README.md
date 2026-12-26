@@ -6,7 +6,7 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M1 closed-program proof and native-build prototype.** The strict path checks the lowered model of a single zero-argument main in pinned Lean 4.19.0 before emitting a native program using Rust 1.101.0. The parser, lowering and native emitter are trusted; the resulting binary is not formally verified. Parameterized/helper functions, general-purpose contracts, and library verification remain pending. No released compiler, audit or performance claim.
+**Status: M1 universal numeric-function prototype.** The strict path checks every supported numeric helper for all valid U64 parameter values, and a closed main including reached call contracts, with pinned Lean 4.19.0 before Rust 1.101.0 native emission. The first universal fragment supports interval-constrained +, -, * arithmetic. General functions, canonical typed IR, verified source lowering and machine code, and library interop remain pending. No released compiler, audit or performance claim.
 
 ## Design principles
 
@@ -17,32 +17,35 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 - **Native and small:** compile to native code via Rust initially; erase proof terms from runtime and avoid mandatory garbage collection.
 - **Honest guarantees:** publish precisely what is verified, trusted, isolated, or unsupported. Determinism is not correctness, and no language can promise universal security.
 
-## First checked native program
+## Universally checked function and native program
 
 ```niyam
-fn main() -> U64
-    requires true
-    ensures result == 42
+fn add1(x: U64) -> U64
+    requires x < 18446744073709551615
+    ensures result == x + 1
 {
-    let x = 6;
-    x * 7
+    x + 1
+}
+
+fn main() -> U64 {
+    add1(41)
 }
 ```
+
+The generated Lean theorem quantifies over all U64 inputs, not just the call at 41. Rejecting an unproved helper is mandatory even if main never calls it. Reached calls also check pre- and postconditions in the concrete source model.
 
 Linux x86-64; install pinned Rust (rust-toolchain.toml), Lean 4.19.0 (proofs/lean-toolchain), GNU timeout and sha256sum. Set NIYAM_LEAN to the trusted Lean executable path if not on PATH.
 
 ```sh
 cargo test --workspace --locked
-NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- check examples/verified_main.nym
-NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- run examples/verified_main.nym
-NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build examples/verified_main.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- check examples/universal_add.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- run examples/universal_add.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build examples/universal_add.nym
 # Pass the printed bundle directory from build to verify:
 NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify target/niyam/build-...
 ```
 
-The expected result is 42, with the checked-model scope printed separately. Builds publish a unique bundle containing source, generated Lean theorem, Rust emitter output, native executable and SHA-256 provenance manifest. Verify replays the proof, regenerates the expected proof/emitter text and checks recorded hashes; it is not a proof of native binary equivalence or an authenticated signature. The separate `eval` command supports contract-free helper functions as an explicitly UNVERIFIED interpreter only.
-
-See [implementation status](IMPLEMENTATION.md) and [proof model](proofs/README.md).
+The result is 42. Builds publish source, generated Lean theorem (including universal helper theorems), Rust constant-result emitter, native executable and SHA-256 provenance manifest. Verify replays the proof, regenerates expected text and checks hashes; it is not a native binary equivalence theorem or authenticated signature. The separate eval command is explicitly unverified. See [implementation status](IMPLEMENTATION.md), [proof model](proofs/README.md) and [universal subset specification](UNIVERSAL_PROOFS.md).
 
 ## First milestone
 

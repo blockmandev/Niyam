@@ -51,7 +51,7 @@ fn digest(path: &Path) -> Result<String> {
 }
 fn manifest(dir: &Path) -> Result<String> {
     let mut s = format!(
-        "niyam-bundle-v1\nverification=closed-source-model-only\nrust={RUST}\nlean=4.19.0-6caaee842e94\ntarget=x86_64-unknown-linux-gnu\n"
+        "niyam-bundle-v2\nverification=source-model-main-and-universal-numeric-helpers\nrust={RUST}\nlean=4.19.0-6caaee842e94\ntarget=x86_64-unknown-linux-gnu\n"
     );
     for file in FILES {
         s.push_str(&format!("{file}={}\n", digest(&dir.join(file))?));

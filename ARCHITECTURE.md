@@ -6,7 +6,7 @@ Rust implementation, Linux x86-64 first, Cargo workspace, independent formal mod
 
 ## Implementation status
 
-The current slice includes syntax/core/eval/proof/cli crates. Strict builds support only one closed main, lower to a Lean expression model with de Bruijn variables and checked evaluation, and prove concrete typing, precondition, result and postcondition statements. The Rust interpreter supplies an untrusted witness, and Lean checks the exact generated theorem with no axioms. Lowering, source correspondence, tool selection, OS, and Rust constant-result emitter are initially trusted. Builds publish source/proof/native/hash bundles; no end-to-end machine-code theorem yet. See IMPLEMENTATION.md. Full canonical typed IR and universal helper-function proofs remain future work.
+The current syntax/core/eval/proof/cli slice adds axiom-free interval proof generation for numeric helper functions with U64 parameters. Lean verifies every helper over all inputs satisfying its precondition and separately verifies a closed main, including reached call guards. Each helper theorem is included in the final conjunctive program_ok certificate. Calls in main lower to argument bindings and a checked guard; helper-to-helper calls are not yet supported. The Rust interpreter proposes only a concrete main result, never the universal proof. Source lowering, tool selection, OS and constant-result Rust emitter remain trusted. See UNIVERSAL_PROOFS.md. Canonical typed IR, formal lowering correspondence and general modular calls remain pending.
 
 ## Pipeline
 
