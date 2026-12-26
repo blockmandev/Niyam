@@ -70,10 +70,46 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M3 — Rust library interoperability | Planned |
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
-| M6 — Native binary optimization | Planned |
+| M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | Planned |
 
-**Next:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
+**Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
+
+## Ultra-small native executable — experimental M6.1
+
+Latest local suite: **27/27 test functions passed** (19 standard and 8 explicit integration/proof tests).
+
+**222 bytes** for the same proved closed program that prints `42` plus a newline.
+No linked standard runtime, proof engine, assembler or linker is required
+by tiny emission. The actual binary byte list is checked by Lean against an
+explicit budget; verification regenerates the identical bytes.
+
+| Measured implementation | Executable bytes | Relative size |
+| --- | ---: | ---: |
+| **Niyam direct ELF** | **222** | **1x** |
+| GNU assembly + ld | 4,352 | 19.6x |
+| C (GCC, dynamic) | 14,472 | 65.2x |
+| C++ (G++, dynamic) | 14,488 | 65.3x |
+| Rust (size optimization + LTO) | 281,088 | 1,266.2x |
+| Niyam legacy Rust backend | 336,248 | 1,514.6x |
+| C (GCC, static) | 676,288 | 3,046.3x |
+
+**99.93% smaller than our existing Rust backend for this fixture.**
+Every measured executable successfully produced identical stdout.
+This is a Linux x86-64 constant-output microbenchmark, not a comparison
+of real applications or general-purpose runtime computation. Dynamic
+library sizes and separate proof bundles are excluded. See
+[BENCHMARKS.md](BENCHMARKS.md) for compiler flags, raw evidence and caveats.
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-tiny examples/universal_add.nym 222
+# Supply the printed bundle path and the same budget:
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-tiny target/niyam/tiny-build-... 222
+```
+
+An insufficient budget rejects the build. The encoder remains trusted;
+instruction semantics and native allocator correspondence are not proved.
+See [tiny backend specification](TINY_BACKEND.md).
 
 ## Design principles
 

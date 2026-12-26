@@ -1,6 +1,6 @@
-# Niyam benchmark protocol — no measurements yet
+# Niyam benchmark protocol and measured baseline
 
-The project has no compiler or measured benchmark results as of this draft. Targets are hypotheses; do not market example sizes or speeds as evidence. Compare against pinned Rust, C/Zig, Blood and Rattle versions where features and build models are comparable and available.
+The following constant-output size comparison is measured. All other targets remain hypotheses; do not market unmeasured sizes or speeds as evidence. Compare against pinned Rust, C/Zig, Blood and Rattle versions where features and build models are comparable and available.
 
 ## Metrics
 
@@ -33,3 +33,44 @@ Record commit, toolchain/model/proof policy versions, dependency lock, CPU/RAM/O
 ## Fairness and claims
 
 Compare equal behavior, precision, platform, linkage and optimization goals. Explicitly separate builds with proof checking from ordinary unchecked builds; disclose coverage, toolchain trust and functionality differences. Include linking/runtime deployment requirements, not just one executable file. No claims of fastest, smallest, leak-free or universally secure without scoped evidence. Aspirational goals: low overhead, compact native executables, near-native performance and efficient incremental proof reuse; numeric thresholds remain unset until baseline measurements.
+
+
+
+## M6.1 — closed constant-output binary size (2026-12-26)
+
+All executables were run and stdout compared byte-for-byte to `42\n`;
+successful exit was required. Linux x86-64 (kernel 6.18.64), Rust 1.101.0,
+Lean 4.19.0, GCC/G++ 14.2.0 and GNU binutils 2.44. Raw file bytes, without
+compression. The tiny and standard Niyam paths both prove the same
+universal-add source, then specialize the closed result.
+
+| Implementation / configuration | Bytes | Relative to Niyam tiny | Linkage |
+| --- | ---: | ---: | --- |
+| Niyam direct ELF | 222 | 1.0x | No interpreter or shared library |
+| GNU assembly + ld | 4,352 | 19.6x | Static, fixed-address ELF |
+| C GCC -Os stripped PIE | 14,472 | 65.2x | Dynamic libc |
+| C++ G++ -Os stripped PIE | 14,488 | 65.3x | Dynamic C++ runtime, libc |
+| Rust size optimization + fat LTO | 281,088 | 1,266.2x | Dynamic libc, libgcc |
+| Niyam existing Rust backend | 336,248 | 1,514.6x | Dynamic libc, libgcc |
+| C GCC -Os stripped static | 676,288 | 3,046.3x | Static libc |
+
+Reproduce from the repository root:
+
+```sh
+NIYAM_LEAN=/path/to/lean bash benchmarks/binary-size.sh
+```
+
+The script uses the pinned Rust version, compares exact output and records
+SHA-256 and byte lengths. [Raw results](benchmarks/binary-size-linux-x86_64.tsv).
+External runtime and interpreter file sizes are not included in the numbers;
+dynamic comparators therefore have additional deployment dependencies not
+counted here. The direct ELF strips the section table and omits language
+runtime and generic startup. The GNU assembly baseline is important because
+ordinary compiler startup differs; it uses the same normal-output contract,
+but retains standard linker layout and has a fixed load address. The source
+and byte-count proofs are separate files and are not counted as executable
+size; the retained proof bundle and compiler are larger. The conventional C,
+C++, Rust and assembly builds do not prove source correctness. Go toolchain
+was unavailable; Zig, Blood and Rattle were not benchmarked. Do not infer
+language-wide superiority, memory safety, performance, or size for real
+applications from a constant-output fixture.
