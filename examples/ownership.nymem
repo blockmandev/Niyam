@@ -1,0 +1,12 @@
+// Two shared readers, then exclusive ownership transfer.
+budget 64
+alloc buffer 32
+borrow_shared buffer first
+borrow_shared buffer second
+read first 0 16
+read second 16 16
+end first
+end second
+move buffer output
+write output 0 32
+release output

@@ -19,3 +19,7 @@ The next slice must model universal function inputs, modular callees, unbounded 
 ## Universal helper extension
 
 See [UNIVERSAL_PROOFS.md](../UNIVERSAL_PROOFS.md). Numeric helper theorems quantify over every finite U64 parameter tuple, establish precondition definedness and successful result/postcondition for the valid domain. The model contains axiom-free evaluation lemmas for +, -, * and interval certificates; explicit call guards model concrete pre/postcondition checks in main. The final generated theorem includes the proposition and proof of every helper, including unused helpers. This replaces the earlier strict-main-only scope; general helpers beyond this fragment remain unsupported.
+
+## Experimental bounded ownership model
+
+Memory.lean is the separate M2.1 model. Run `lean proofs/Memory.lean` with the pinned checker. The model has axiom-free accounting, scope cleanup, prefix-budget and permission/range-predicate lemmas. The generated closed trace theorem must prove a successful run, prefix bounds and final cleanup. See [memory prototype](../MEMORY_PROTOTYPE.md) for semantics, tests and limitations. No native heap correspondence is established.

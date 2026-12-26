@@ -8,6 +8,73 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Status: M1 universal numeric-function prototype.** The strict path checks every supported numeric helper for all valid U64 parameter values, and a closed main including reached call contracts, with pinned Lean 4.19.0 before Rust 1.101.0 native emission. The first universal fragment supports interval-constrained +, -, * arithmetic. General functions, canonical typed IR, verified source lowering and machine code, and library interop remain pending. No released compiler, audit or performance claim.
 
+**Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
+
+## Verified implementation results
+
+Local results for the M2.1 prototype (Rust 1.101.0, Lean 4.19.0):
+
+| Verification metric | Result |
+| --- | ---: |
+| Standard Rust test functions | 15/15 passed |
+| Explicit integration and proof test functions | 6/6 passed |
+| **Total test functions** | **21/21 passed** |
+| Named memory-model theorems | 7, no axioms |
+| Valid ownership traces | 5/5 accepted |
+| Invalid ownership traces | 20/20 rejected |
+| Rust formatting and Clippy (warnings denied) | Passed |
+| New third-party Cargo dependencies | 0 |
+| First-party unsafe Rust code | Forbidden |
+
+The ownership trace cases are included within the integration test suites, not additional test functions. These are local verification results, not performance benchmarks or a security audit.
+
+## Mathematical memory ownership (M2.1)
+
+The experimental `.nymem` checker validates resource transitions in an independent Lean model.
+
+| Checked protection | Experimental model status |
+| --- | --- |
+| Leaked allocation at trace completion | Rejected |
+| Double release and use-after-release | Rejected |
+| Ownership transfer and stale owner access | Checked |
+| Shared and exclusive borrowing | Checked |
+| Conflicting borrows and invalid permissions | Rejected |
+| Out-of-bounds and zero-width access | Rejected |
+| Live payload memory budget | Checked at every transition |
+
+The resource ledger satisfies:
+
+```math
+M_{\mathrm{allocated}} = M_{\mathrm{released}} + M_{\mathrm{live}}
+```
+
+Accepted closed traces must finish with:
+
+```math
+M_{\mathrm{live}} = 0
+```
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- memory-check examples/ownership.nymem
+```
+
+These guarantees apply to the abstract closed-trace model, not native heap operations, arbitrary Rust libraries or actual machine memory. The proof checker, parser/lowering, toolchain and host remain trusted. Native allocator correspondence and control-flow cleanup are the next ownership milestone.
+
+## Development progress
+
+| Milestone | Status |
+| --- | --- |
+| M0 — Foundation | Initial foundation implemented |
+| M1 — Deterministic language and universal function verification | In progress; numeric-helper prototype |
+| M2 — Mathematical memory ownership | M2.1 experimental prototype |
+| M3 — Rust library interoperability | Planned |
+| M4 — Effects, capabilities and security | Planned |
+| M5 — Deterministic concurrency | Planned |
+| M6 — Native binary optimization | Planned |
+| M7 — Verified compiler backend | Planned |
+
+**Next:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
+
 ## Design principles
 
 - **Defined behavior:** a pure computation has a unique specified result for every permitted input; total functions additionally prove termination. Effects are explicit.
@@ -56,6 +123,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Language specification](LANGUAGE_SPEC.md)
 - [Compiler architecture](ARCHITECTURE.md)
 - [Memory model](MEMORY_MODEL.md)
+- [Experimental ownership checker](MEMORY_PROTOTYPE.md)
 - [Security model](SECURITY_MODEL.md)
 - [Rust interoperability](RUST_INTEROP.md)
 - [Roadmap and gates](ROADMAP.md)

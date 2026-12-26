@@ -28,11 +28,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "niyam-ownership"
+version = "0.1.0"
+dependencies = [
+ "niyam-syntax",
+]
+
+[[package]]
 name = "niyam-proof"
 version = "0.1.0"
 dependencies = [
  "niyam-core",
  "niyam-eval",
+ "niyam-ownership",
  "niyam-syntax",
 ]
 

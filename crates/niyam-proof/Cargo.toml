@@ -12,3 +12,4 @@ workspace = true
 niyam-syntax = { path = "../niyam-syntax" }
 niyam-core = { path = "../niyam-core" }
 niyam-eval = { path = "../niyam-eval" }
+niyam-ownership = { path = "../niyam-ownership" }

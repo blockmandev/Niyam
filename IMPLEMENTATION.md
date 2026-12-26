@@ -51,3 +51,25 @@ The current strict path supports main plus universally checked U64 arithmetic he
 Local evidence: Rust 1.101.0, edition 2024, Lean 4.19.0. 11 default test functions and 3 Lean/native integration test functions (run separately) passed; Clippy and formatting checks are clean. Verified example returns 42, multi-helper program returns 11, identity at U64 max returns its input. Tests reject unsafe unused helpers, invalid calls, unsupported fragments, false postconditions and changed helper theorem text. Native build remains constant specialization via Rust; bundle version 2 records updated model scope and replay rejects mismatched old proof text. No independent audit or performance benchmark.
 
 Remaining: general function verification (including relational preconditions and modular calls), canonical IR, formal source-to-model correspondence, independently verified native backend, and memory/resource semantics. M1 is not complete across the full language specification.
+
+## M2.1 experimental ownership trace checker
+
+Added niyam-ownership, proofs/Memory.lean, the independent memory-check command
+and a closed .nymem example. Lean checks success of every abstract resource
+transition, prefix payload-budget satisfaction and zero remaining live
+allocations. See MEMORY_PROTOTYPE.md for exact syntax and trust boundaries.
+The M1 native path remains unchanged; this does not implement a runtime
+allocator, failure-path cleanup, general ownership typing, or a verified backend.
+
+Local evidence (Rust 1.101.0 / Lean 4.19.0):
+- cargo fmt --all -- --check: passed.
+- cargo clippy --workspace --all-targets --locked -- -D warnings: passed.
+- cargo test --workspace --locked: 15 test functions passed, 6 explicitly ignored.
+- NIYAM_LEAN=/tmp/niyam-tools/lean/bin/lean cargo test --workspace --locked -- --ignored:
+  all 6 integration/proof test functions passed, including 5 positive and 20
+  rejected ownership model traces and CLI proof gate checks.
+- lean proofs/Core.lean and lean proofs/Memory.lean: passed; the latter printed
+  seven axiom-free named theorems.
+- memory-check examples/ownership.nymem: PASS (abstract trace only).
+No new third-party Cargo dependencies or unsafe code. No human security audit,
+actual runtime allocation verification, or performance measurement.
