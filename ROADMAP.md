@@ -18,7 +18,9 @@ First implementation slices: checked reference evaluation, closed-main source-mo
 
 Acceptance fixtures: square(5)=25; add1(41)=42; Bool result; branch-guarded division; short-circuit invalid RHS not reached; reject wrong type, duplicate name, missing function, recursive call graph, false postcondition, unguarded overflow/underflow/divide by zero, callee precondition violation, false main precondition, malformed/missing certificate, solver failure and stale cache. Test interpreter vs compiled outputs across boundary values and generated supported programs. Verify build fails without fresh proofs and that artifacts record trusted Rust backend. Publish proof statements and remaining gaps. No heap/IO/async/imports, no end-to-end verified binary claim.
 
-## M2 — ownership (v0.2)
+## M2 — ownership (v0.2, experimental slice in progress)
+
+M2.1 implements a separate closed resource-trace checker and axiom-free accounting/prefix-budget proofs; see MEMORY_PROTOTYPE.md. Native allocator correspondence, control-flow cleanup, all token preservation theorems and full syntax integration remain open. M1 is not yet complete.
 
 Formalize bounded buffers, linear owners, transfer/release, scoped borrows and explicit failure cleanup. Prove relevant preservation and scoped cleanup properties; test all negative fixtures in MEMORY_MODEL.md. Add capability groundwork. Gate on tested/proved invariants of the supported model, not a blanket guarantee.
 

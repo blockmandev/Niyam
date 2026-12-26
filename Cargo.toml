@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-cli", "crates/niyam-proof" ]
+members = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-cli", "crates/niyam-proof", "crates/niyam-ownership" ]
 resolver = "2"
 
 [workspace.package]

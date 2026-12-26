@@ -4,7 +4,7 @@ use std::{env, path::Path, process::ExitCode};
 fn execute() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() != 2 {
-        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle>".into());
+        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file>".into());
     }
     let path = Path::new(&args[1]);
     if args[0] == "verify" {
@@ -16,6 +16,12 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
     }
     let source = native::read_source(path, 65_536)?;
     match args[0].to_str() {
+        Some("memory-check") => {
+            niyam_proof::check_memory_source(&source)?;
+            println!(
+                "PASS: Lean checked abstract ownership trace, prefix budget and final cleanup (no axioms; no native execution)"
+            );
+        }
         Some("eval") => {
             let program = niyam_core::check(niyam_syntax::parse(&source)?, true)?;
             let result = niyam_eval::evaluate_main(&program)?;

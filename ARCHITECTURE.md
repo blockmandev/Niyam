@@ -8,6 +8,8 @@ Rust implementation, Linux x86-64 first, Cargo workspace, independent formal mod
 
 The current syntax/core/eval/proof/cli slice adds axiom-free interval proof generation for numeric helper functions with U64 parameters. Lean verifies every helper over all inputs satisfying its precondition and separately verifies a closed main, including reached call guards. Each helper theorem is included in the final conjunctive program_ok certificate. Calls in main lower to argument bindings and a checked guard; helper-to-helper calls are not yet supported. The Rust interpreter proposes only a concrete main result, never the universal proof. Source lowering, tool selection, OS and constant-result Rust emitter remain trusted. See UNIVERSAL_PROOFS.md. Canonical typed IR, formal lowering correspondence and general modular calls remain pending.
 
+The separate experimental M2.1 memory-check command lowers closed .nymem resource traces via niyam-ownership and checks the embedded Lean memory model through niyam-proof. It cannot generate native code or change the M1 strict pipeline. See MEMORY_PROTOTYPE.md.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).
@@ -41,7 +43,7 @@ flowchart TD
 | niyam-proof | generate obligations and search for proofs |
 | niyam-verify | independent checker orchestration, axiom policy, proof manifest |
 | niyam-codegen | Rust target and toolchain adapter |
-| niyam-ownership | later: linear resource and lifetime analysis |
+| niyam-ownership | experimental closed resource-trace parsing and canonical handle lowering |
 | niyam-effects | later: capabilities and state transitions |
 | niyam-interop | later: Rust metadata and adapters |
 | niyam-pkg | later: locked package resolution and artifact cache |

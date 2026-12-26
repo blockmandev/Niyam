@@ -8,6 +8,8 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Status: M1 universal numeric-function prototype.** The strict path checks every supported numeric helper for all valid U64 parameter values, and a closed main including reached call contracts, with pinned Lean 4.19.0 before Rust 1.101.0 native emission. The first universal fragment supports interval-constrained +, -, * arithmetic. General functions, canonical typed IR, verified source lowering and machine code, and library interop remain pending. No released compiler, audit or performance claim.
 
+**Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
+
 ## Design principles
 
 - **Defined behavior:** a pure computation has a unique specified result for every permitted input; total functions additionally prove termination. Effects are explicit.
@@ -56,6 +58,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Language specification](LANGUAGE_SPEC.md)
 - [Compiler architecture](ARCHITECTURE.md)
 - [Memory model](MEMORY_MODEL.md)
+- [Experimental ownership checker](MEMORY_PROTOTYPE.md)
 - [Security model](SECURITY_MODEL.md)
 - [Rust interoperability](RUST_INTEROP.md)
 - [Roadmap and gates](ROADMAP.md)
