@@ -183,9 +183,13 @@ impl Encoder {
     }
 }
 fn image(c: &Code, value: Value) -> Result<Vec<u8>> {
+    Ok(image_with_boundary(c, value)?.0)
+}
+pub(crate) fn image_with_boundary(c: &Code, value: Value) -> Result<(Vec<u8>, usize)> {
     let mut enc = Encoder::default();
     enc.lower(c)?;
-    enc.finish(value)
+    let boundary = 176 + enc.code.len();
+    Ok((enc.finish(value)?, boundary))
 }
 
 const FILES: [&str; 4] = ["program.nym", "runtime.lean", "size.lean", "program"];

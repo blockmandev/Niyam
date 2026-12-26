@@ -366,3 +366,106 @@ fn runtime_differential_budget_and_replay() {
         }
     }
 }
+
+#[test]
+fn native_checked_without_lean_fails_closed() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-native-checked").unwrap();
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/universal_add.nym"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-native-checked", fixture, "512"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(!temp.path().join("target/niyam").exists());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn native_checked_profiles_and_replay() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-native-checked").unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for src in [
+        "fn main() -> U64 { if true { 42 } else { 0 } }",
+        "fn main() -> Bool { true }",
+        "fn main() -> U64 { 18446744073709551615 + 1 }",
+    ] {
+        fs::write(temp.path().join("test.nym"), src).unwrap();
+        let out = invoke(&["build-native-checked", "test.nym", "512"]);
+        assert!(!out.status.success(), "{src}");
+        assert!(out.stdout.is_empty());
+        assert!(!temp.path().join("target/niyam").exists());
+    }
+    let fixtures = [
+        (include_str!("../../../examples/universal_add.nym"), "42"),
+        (
+            include_str!("../../../examples/native_arithmetic.nym"),
+            "42",
+        ),
+        ("fn main() -> U64 { 84 / 2 - 0 }", "42"),
+        ("fn main() -> U64 { 85 % 43 }", "42"),
+        (
+            "fn main() -> U64 { 18446744073709551615 * 1 }",
+            "18446744073709551615",
+        ),
+        ("fn main() -> U64 { 128 + 2147483647 }", "2147483775"),
+    ];
+    let mut first = true;
+    for (source, expected) in fixtures {
+        fs::write(temp.path().join("test.nym"), source).unwrap();
+        let result = invoke(&["build-native-checked", "test.nym", "512"]);
+        assert!(
+            result.status.success(),
+            "{source}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let bundle = String::from_utf8(result.stdout).unwrap();
+        let bundle = bundle.trim();
+        let path = temp.path().join(bundle).join("program");
+        let data = fs::read(&path).unwrap();
+        let out = Command::new(&path).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
+        if first {
+            first = false;
+            assert_eq!(data.len(), 302);
+            assert!(
+                invoke(&["verify-native-checked", bundle, "512"])
+                    .status
+                    .success()
+            );
+            let too_small = invoke(&["build-native-checked", "test.nym", "301"]);
+            assert!(!too_small.status.success());
+            assert!(too_small.stdout.is_empty());
+            let mut modified = data.clone();
+            // Output-adapter tampering is rejected by exact regeneration,
+            // even though the native calculation theorem excludes it.
+            modified[208] ^= 1;
+            fs::write(&path, modified).unwrap();
+            assert!(
+                !invoke(&["verify-native-checked", bundle, "512"])
+                    .status
+                    .success()
+            );
+            fs::write(&path, data).unwrap();
+            fs::write(temp.path().join(bundle).join("native.lean"), "tampered").unwrap();
+            assert!(
+                !invoke(&["verify-native-checked", bundle, "512"])
+                    .status
+                    .success()
+            );
+        }
+    }
+}

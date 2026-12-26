@@ -1,0 +1,5 @@
+fn main() -> U64 {
+    let a = 7;
+    let b = 6;
+    a * b
+}

@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.1 concrete stack-result prototype |
+| M7 — Verified compiler backend | M7.2 concrete native calculation-byte prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -113,7 +113,7 @@ See [tiny backend specification](TINY_BACKEND.md).
 
 ## Native runtime computation — experimental M7.1
 
-Latest full local suite: **31/31 test functions passed** (21 standard and 10 explicit integration/proof tests).
+M7.1 local suite: **31/31 test functions passed** (21 standard and 10 explicit integration/proof tests).
 
 The new opt-in runtime profile executes actual native arithmetic, locals,
 conditional branches, short-circuit logic and inlined pure helper calls.
@@ -135,6 +135,37 @@ Measured actual runtime executables (Linux x86-64):
 
 The runtime program is still closed and the x86 instruction encoder is
 trusted, not formally verified. See [runtime backend specification](RUNTIME_BACKEND.md).
+
+## Independent native-byte verification — experimental M7.2
+
+Latest full local suite: **34/34 test functions passed** (22 standard and 12 explicit integration/proof tests). Ten new native-model theorems report no axioms.
+
+A separate native-checked profile validates the *actual* emitted x86-64
+calculation bytes using an independent Lean decoder and abstract register/
+stack/flag model. Three general arithmetic-agreement theorems establish
+add/sub/mul agreement with the Core checked numeric semantics. The concrete
+native result must agree with the same source and stack witness. All
+required proofs must be axiom-free, including the exact file-size bound.
+No additional executable bytes are needed for the external certificate.
+
+| Measured fixture | Runtime ELF | Native-checked ELF |
+| --- | ---: | ---: |
+| Universal add | 302 B | 302 B |
+| Straight-line multiplication | 309 B | 309 B |
+
+Identical executable hashes, independently replayed proofs and correct
+stdout in both profiles. See [BENCHMARKS.md](BENCHMARKS.md).
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-native-checked examples/universal_add.nym 512
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-native-checked target/niyam/native-checked-build-... 512
+```
+
+This profile is limited to straight-line U64 arithmetic, stack access and
+inlined numeric helpers. General branches, Boolean output, ELF loading,
+real stack addresses and the output adapter remain outside the calculation
+proof. Exact regeneration detects changed image bytes but is not full
+machine-code equivalence. See [native verification scope](NATIVE_VERIFICATION.md).
 
 ## Design principles
 
