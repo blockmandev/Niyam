@@ -1,4 +1,4 @@
-//! Static validation of the parsed, contract-free subset.
+//! Static validation of the parsed subset, including contract types.
 use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Program, Span, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -123,6 +123,49 @@ fn block(
     infer(&block.result, &env, used, signatures, calls)
 }
 
+// Contract syntax is deliberately effect-free and excludes user calls or local bindings.
+fn contract(expr: &Expr, env: &Env) -> Result<(), Diagnostic> {
+    fn allowed(e: &Expr) -> Result<(), Diagnostic> {
+        match &e.kind {
+            ExprKind::Call(_, _) => Err(error(
+                "E_UNSUPPORTED",
+                e.span,
+                "calls in contracts are unsupported",
+            )),
+            ExprKind::Not(x) => allowed(x),
+            ExprKind::Binary(_, a, b) => {
+                allowed(a)?;
+                allowed(b)
+            }
+            ExprKind::If(c, a, b) => {
+                if !a.bindings.is_empty() || !b.bindings.is_empty() {
+                    return Err(error(
+                        "E_UNSUPPORTED",
+                        e.span,
+                        "contract-local bindings are unsupported",
+                    ));
+                }
+                allowed(c)?;
+                allowed(&a.result)?;
+                allowed(&b.result)
+            }
+            _ => Ok(()),
+        }
+    }
+    allowed(expr)?;
+    require(
+        infer(
+            expr,
+            env,
+            &mut BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut BTreeSet::new(),
+        )?,
+        Type::Bool,
+        expr.span,
+    )
+}
+
 fn visit(
     name: &str,
     edges: &BTreeMap<String, BTreeSet<String>>,
@@ -182,6 +225,14 @@ pub fn check(program: Program, executable: bool) -> Result<CheckedProgram, Diagn
                 ));
             }
             env.insert(name.clone(), *ty);
+        }
+        if let Some(pre) = &f.requires {
+            contract(pre, &env)?;
+        }
+        if let Some(post) = &f.ensures {
+            let mut post_env = env.clone();
+            post_env.insert("result".into(), f.result);
+            contract(post, &post_env)?;
         }
         require(
             block(&f.body, &env, &mut used, &signatures, &mut calls)?,

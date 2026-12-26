@@ -1,0 +1,14 @@
+[package]
+name = "niyam-proof"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+niyam-syntax = { path = "../niyam-syntax" }
+niyam-core = { path = "../niyam-core" }
+niyam-eval = { path = "../niyam-eval" }

@@ -137,6 +137,22 @@ fn binary(op: Op, a: Value, b: Value, span: Span) -> Result<Value, Diagnostic> {
 }
 
 pub fn evaluate_main(program: &CheckedProgram) -> Result<Value, Diagnostic> {
+    if let Some(f) = program
+        .functions()
+        .iter()
+        .find(|f| f.requires.is_some() || f.ensures.is_some())
+    {
+        return Err(Diagnostic::new(
+            "E_UNSUPPORTED",
+            f.span,
+            "exploratory evaluation does not check contracts; use strict check",
+        ));
+    }
+    evaluate_main_body(program)
+}
+
+/// Untrusted witness search, not validation of contracts or a proof.
+pub fn evaluate_main_body(program: &CheckedProgram) -> Result<Value, Diagnostic> {
     Eval {
         functions: program.functions(),
         remaining: MAX_STEPS,

@@ -4,7 +4,7 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M1 reference-evaluator prototype.** The initial contract-free Rust subset evaluates pure U64/Bool programs with checked arithmetic and static name/type/call-cycle checks. A separate Lean closed-expression model is available; it is not yet linked to the Rust AST. No verified native build, released compiler, audited runtime, measured performance result or end-to-end security proof exists.
+**Status: M1 closed-program proof and native-build prototype.** The strict path checks the lowered model of a single zero-argument main in pinned Lean 4.19.0 before emitting a native program using Rust 1.101.0. The parser, lowering and native emitter are trusted; the resulting binary is not formally verified. Parameterized/helper functions, general-purpose contracts, and library verification remain pending. No released compiler, audit or performance claim.
 
 ## Design principles
 
@@ -15,33 +15,32 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 - **Native and small:** compile to native code via Rust initially; erase proof terms from runtime and avoid mandatory garbage collection.
 - **Honest guarantees:** publish precisely what is verified, trusted, isolated, or unsupported. Determinism is not correctness, and no language can promise universal security.
 
-## Illustrative v0.1 program
+## First checked native program
 
 ```niyam
-fn square(x: U64) -> U64
-    requires x <= 4294967295
-    ensures result == x * x
+fn main() -> U64
+    requires true
+    ensures result == 42
 {
-    x * x
-}
-
-fn main() -> U64 {
-    square(5)
+    let x = 6;
+    x * 7
 }
 ```
 
-The contract syntax above remains illustrative and is currently rejected. The intended result is 25. In strict mode the precondition and overflow obligations must be discharged; proof and specification arithmetic is mathematical, while executable U64 arithmetic is explicitly bounded. This example is not executable yet.
-
-## Try the prototype
-
-Install the pinned Rust toolchain (see rust-toolchain.toml), then run:
+Linux x86-64; install pinned Rust (rust-toolchain.toml), Lean 4.19.0 (proofs/lean-toolchain), GNU timeout and sha256sum. Set NIYAM_LEAN to the trusted Lean executable path if not on PATH.
 
 ```sh
 cargo test --workspace --locked
-cargo run --locked -p niyam-cli -- eval examples/square.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- check examples/verified_main.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- run examples/verified_main.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build examples/verified_main.nym
+# Pass the printed bundle directory from build to verify:
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify target/niyam/build-...
 ```
 
-The evaluator prints 25 and an UNVERIFIED notice. The strict check/build/run/verify commands fail closed until source-bound proof validation is implemented. See [implementation status](IMPLEMENTATION.md) and [the Lean model](proofs/README.md).
+The expected result is 42, with the checked-model scope printed separately. Builds publish a unique bundle containing source, generated Lean theorem, Rust emitter output, native executable and SHA-256 provenance manifest. Verify replays the proof, regenerates the expected proof/emitter text and checks recorded hashes; it is not a proof of native binary equivalence or an authenticated signature. The separate `eval` command supports contract-free helper functions as an explicitly UNVERIFIED interpreter only.
+
+See [implementation status](IMPLEMENTATION.md) and [proof model](proofs/README.md).
 
 ## First milestone
 

@@ -94,6 +94,8 @@ pub struct Function {
     pub span: Span,
     pub params: Vec<(String, Span, Type)>,
     pub result: Type,
+    pub requires: Option<Expr>,
+    pub ensures: Option<Expr>,
     pub body: Block,
 }
 #[derive(Clone, Debug)]
@@ -235,7 +237,7 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                             "E_TOKEN",
                             Span { start, end: i },
                             "unsupported character",
-                        ))
+                        ));
                     }
                 }
             }
@@ -335,19 +337,24 @@ impl Parser {
         }
         self.expect(Kind::Arrow)?;
         let result = self.ty()?;
-        if matches!(self.current().kind, Kind::Requires | Kind::Ensures) {
-            return Err(Diagnostic::new(
-                "E_UNSUPPORTED",
-                self.current().span,
-                "contracts require the future proof integration",
-            ));
-        }
+        let requires = if self.eat(&Kind::Requires) {
+            Some(self.expr(1, 0)?)
+        } else {
+            None
+        };
+        let ensures = if self.eat(&Kind::Ensures) {
+            Some(self.expr(1, 0)?)
+        } else {
+            None
+        };
         let body = self.block(0)?;
         Ok(Function {
             name,
             span,
             params,
             result,
+            requires,
+            ensures,
             body,
         })
     }
@@ -405,7 +412,7 @@ impl Parser {
             Kind::Number(n) => ExprKind::Number(n),
             Kind::True => ExprKind::Bool(true),
             Kind::False => ExprKind::Bool(false),
-            Kind::Ident(name) if name != "result" => {
+            Kind::Ident(name) => {
                 if self.eat(&Kind::LParen) {
                     let mut args = Vec::new();
                     if !self.eat(&Kind::RParen) {

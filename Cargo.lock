@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "niyam-core",
  "niyam-eval",
+ "niyam-proof",
  "niyam-syntax",
 ]
 
@@ -23,6 +24,15 @@ name = "niyam-eval"
 version = "0.1.0"
 dependencies = [
  "niyam-core",
+ "niyam-syntax",
+]
+
+[[package]]
+name = "niyam-proof"
+version = "0.1.0"
+dependencies = [
+ "niyam-core",
+ "niyam-eval",
  "niyam-syntax",
 ]
 

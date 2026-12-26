@@ -8,6 +8,8 @@ Review language specification, architecture, memory/security and interoperabilit
 
 ## M1 — minimal deterministic language (v0.1, in progress)
 
+First implementation slices: checked reference evaluation, then closed-main source-model proofs and proof-gated constant-result native emission. Full function quantification, contract literals beyond U64, canonical typed IR and formal lowering correspondence remain open. Do not mark M1 complete until the full acceptance gate below is met.
+
 - Implement span-aware lexer/parser, resolver and type checker (U64, Bool, functions, immutable bindings and conditionals).
 - Canonical typed IR and checked reference evaluator. Reject recursion/call cycles and unsupported syntax.
 - Formal Lean AST/model, semantics and proofs of determinism and totality/safety for the accepted fragment; modular pre/postconditions and checked overflow/divisor/call obligations.

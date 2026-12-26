@@ -1,6 +1,6 @@
 # Niyam language specification — draft 0.1
 
-Status: proposed normative semantics; the initial contract-free reference evaluator and a separate closed-expression Lean model implement only a subset. No source-bound proof or verified native compiler exists yet. Changes to normative rules require maintainer review and a specification revision. Examples are design examples, not compiled programs.
+Status: proposed normative semantics. A strict closed-main subset now generates and checks concrete source-model theorems in Lean; parser and lowering are trusted. The native constant-result Rust emitter is not formally verified. Full modular v0.1 contracts remain pending; see IMPLEMENTATION.md. Changes to normative rules require maintainer review and a specification revision. Examples are design examples, not compiled programs.
 
 ## 1. Semantic foundation
 

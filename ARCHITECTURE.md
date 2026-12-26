@@ -6,7 +6,7 @@ Rust implementation, Linux x86-64 first, Cargo workspace, independent formal mod
 
 ## Implementation status
 
-The first Rust syntax/core/eval/cli crates are a reference-evaluation slice, not the complete typed IR or proof pipeline. The Lean closed-expression model is separate. See [IMPLEMENTATION.md](IMPLEMENTATION.md). No strict build is permitted until the proof integration is implemented.
+The current slice includes syntax/core/eval/proof/cli crates. Strict builds support only one closed main, lower to a Lean expression model with de Bruijn variables and checked evaluation, and prove concrete typing, precondition, result and postcondition statements. The Rust interpreter supplies an untrusted witness, and Lean checks the exact generated theorem with no axioms. Lowering, source correspondence, tool selection, OS, and Rust constant-result emitter are initially trusted. Builds publish source/proof/native/hash bundles; no end-to-end machine-code theorem yet. See IMPLEMENTATION.md. Full canonical typed IR and universal helper-function proofs remain future work.
 
 ## Pipeline
 
