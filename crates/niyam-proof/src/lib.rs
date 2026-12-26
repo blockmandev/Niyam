@@ -1,7 +1,8 @@
-//! Closed-main proof bridge. Lean checks a generated theorem against the embedded model.
+//! Universal numeric helper and closed-main proof bridge. Lean checks a generated theorem against the embedded model.
 //! Source-to-model lowering, checker selection, OS and native codegen remain trusted.
 use niyam_eval::Value;
-use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Op, Span, Type};
+use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
+mod universal;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -79,19 +80,29 @@ fn op_name(op: Op) -> &'static str {
     }
 }
 fn lower_block(block: &Block, env: &[String]) -> Result<String, Diagnostic> {
+    lower_block_with(block, env, &[])
+}
+fn lower_block_with(
+    block: &Block,
+    env: &[String],
+    helpers: &[&Function],
+) -> Result<String, Diagnostic> {
     let mut locals = env.to_vec();
     let mut initializers = Vec::new();
     for (name, _, value) in &block.bindings {
-        initializers.push(lower(value, &locals)?);
+        initializers.push(lower_with(value, &locals, helpers)?);
         locals.insert(0, name.clone());
     }
-    let mut body = lower(&block.result, &locals)?;
+    let mut body = lower_with(&block.result, &locals, helpers)?;
     for value in initializers.into_iter().rev() {
         body = format!("(Expr.letIn {value} {body})");
     }
     Ok(body)
 }
 fn lower(expr: &Expr, env: &[String]) -> Result<String, Diagnostic> {
+    lower_with(expr, env, &[])
+}
+fn lower_with(expr: &Expr, env: &[String], helpers: &[&Function]) -> Result<String, Diagnostic> {
     Ok(match &expr.kind {
         ExprKind::Number(n) => format!("(Expr.number {n})"),
         ExprKind::Bool(b) => format!("(Expr.boolean {b})"),
@@ -102,25 +113,44 @@ fn lower(expr: &Expr, env: &[String]) -> Result<String, Diagnostic> {
                 .ok_or_else(|| err("E_PROOF_LOWER", "unknown local in formal lowering"))?;
             format!("(Expr.var {i})")
         }
-        ExprKind::Not(a) => format!("(Expr.not {})", lower(a, env)?),
+        ExprKind::Not(a) => format!("(Expr.not {})", lower_with(a, env, helpers)?),
         ExprKind::Binary(op, a, b) => format!(
             "(Expr.binary Op.{} {} {})",
             op_name(*op),
-            lower(a, env)?,
-            lower(b, env)?
+            lower_with(a, env, helpers)?,
+            lower_with(b, env, helpers)?
         ),
         ExprKind::If(c, a, b) => format!(
             "(Expr.choose {} {} {})",
-            lower(c, env)?,
-            lower_block(a, env)?,
-            lower_block(b, env)?
+            lower_with(c, env, helpers)?,
+            lower_block_with(a, env, helpers)?,
+            lower_block_with(b, env, helpers)?
         ),
-        ExprKind::Call(_, _) => {
-            return Err(Diagnostic::new(
-                "E_PROOF_SCOPE",
-                expr.span,
-                "strict proof mode does not yet support calls",
-            ));
+        ExprKind::Call(name, args) => {
+            let index = helpers
+                .iter()
+                .position(|f| &f.name == name)
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        "E_PROOF_SCOPE",
+                        expr.span,
+                        "calls must target a universally verified numeric helper from main",
+                    )
+                })?;
+            // Evaluate arguments left-to-right, retaining caller indices across synthetic bindings.
+            // Helper parameters are in reverse declaration order, matching the de Bruijn env.
+            let mut locals = env.to_vec();
+            let mut initializers = Vec::new();
+            for arg in args {
+                initializers.push(lower_with(arg, &locals, helpers)?);
+                locals.insert(0, "\0argument".into());
+            }
+            let mut body =
+                format!("(Expr.guard helper{index}_pre helper{index}_body helper{index}_post)");
+            for value in initializers.into_iter().rev() {
+                body = format!("(Expr.letIn {value} {body})");
+            }
+            body
         }
     })
 }
@@ -133,19 +163,25 @@ fn formal_value(value: Value) -> String {
 
 fn prepare(source: &str) -> Result<(String, Value), Diagnostic> {
     let program = niyam_core::check(niyam_syntax::parse(source)?, true)?;
-    let [main] = program.functions() else {
-        return Err(err(
-            "E_PROOF_SCOPE",
-            "strict mode currently requires exactly one closed main; no unproved helpers",
-        ));
-    };
-    if main.name != "main" || !main.params.is_empty() {
-        return Err(err(
-            "E_PROOF_SCOPE",
-            "strict mode requires a zero-argument main",
-        ));
+    let main = program
+        .functions()
+        .iter()
+        .find(|f| f.name == "main")
+        .ok_or_else(|| err("E_PROOF_SCOPE", "strict mode requires main"))?;
+    let helpers: Vec<_> = program
+        .functions()
+        .iter()
+        .filter(|f| f.name != "main")
+        .collect();
+    let mut universal_definitions = String::new();
+    let mut universal_props = String::new();
+    let mut universal_terms = String::new();
+    for (index, helper) in helpers.iter().enumerate() {
+        universal_definitions.push_str(&universal::generate(helper, index)?);
+        universal_props.push_str(&format!(" ∧ helper{index}_spec"));
+        universal_terms.push_str(&format!(", helper{index}_ok"));
     }
-    let body = lower_block(&main.body, &[])?;
+    let body = lower_block_with(&main.body, &[], &helpers)?;
     let default = "(Expr.boolean true)".to_owned();
     let pre = main
         .requires
@@ -173,6 +209,7 @@ namespace NiyamGenerated
 open Niyam
 set_option maxHeartbeats 200000
 set_option maxRecDepth 1024
+{universal_definitions}
 def body : Expr := {body}
 def pre : Expr := {pre}
 def post : Expr := {post}
@@ -183,12 +220,15 @@ theorem program_ok :
     typeOf [{ty}] post = some Ty.boolean ∧
     specEval [] pre = .ok (.boolean true) ∧
     eval body = .ok witness ∧
-    specEval [toSpec witness] post = .ok (.boolean true) := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    specEval [toSpec witness] post = .ok (.boolean true){universal_props} := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl{universal_terms}⟩
 #print axioms program_ok
 end NiyamGenerated
 "#
     );
+    if proof.len() > 262_144 {
+        return Err(err("E_LIMIT", "generated proof size exceeds limit"));
+    }
     Ok((proof, result))
 }
 
@@ -287,9 +327,65 @@ mod tests {
         assert_eq!(val, Value::U64(20));
         assert!(proof.contains("Expr.letIn (Expr.number 4)"));
         assert!(proof.contains("Expr.var 1"));
-        assert!(prepare("fn f(x: U64) -> U64 { x } fn main() -> U64 { f(1) }").is_err());
+        assert!(prepare("fn f(x: U64) -> U64 { x } fn main() -> U64 { f(1) }").is_ok());
+        assert!(prepare("fn f(x: U64) -> U64 { x + 1 } fn main() -> U64 { 0 }").is_err());
         assert!(prepare("fn main() -> U64 { 1 / 0 }").is_err());
         assert!(prepare("fn main() -> U64 requires result == 2 { 2 }").is_err());
+    }
+    #[test]
+    fn universal_scope_and_range_rejections() {
+        for source in [
+            "fn bad(x: U64) -> U64 { x + 1 } fn main() -> U64 { 0 }",
+            "fn bad(x: U64) -> U64 { x - 1 } fn main() -> U64 { 0 }",
+            "fn bad(x: U64) -> U64 { x * x } fn main() -> U64 { 0 }",
+            "fn bad(x: U64) -> U64 requires x < 1 && x > 1 { x } fn main() -> U64 { 0 }",
+            "fn bad(x: U64) -> U64 requires x <= 5 ensures result == 99 { x } fn main() -> U64 { 0 }",
+            "fn bad(x: U64) -> U64 { x / 1 } fn main() -> U64 { 0 }",
+            "fn f(x: U64) -> U64 { x } fn g(x: U64) -> U64 { f(x) } fn main() -> U64 { 0 }",
+            "fn bad(x: Bool) -> Bool { x } fn main() -> U64 { 0 }",
+        ] {
+            assert!(prepare(source).is_err(), "must reject: {source}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires pinned Lean via NIYAM_LEAN; run explicitly in proof CI"]
+    fn universal_kernel() {
+        let add = include_str!("../../../examples/universal_add.nym");
+        assert_eq!(check_source(add).unwrap().value(), Value::U64(42));
+        let multiple = "fn add(a: U64, b: U64) -> U64 requires a <= 100 && b <= 200 ensures result == a + b && result <= 300 { a + b }
+            fn square(x: U64) -> U64 requires x <= 4294967295 ensures result == x * x { x * x }
+            fn dec(x: U64) -> U64 requires x > 0 ensures result == x - 1 { x - 1 }
+            fn main() -> U64 { let n = 3; add(square(n), dec(n)) }";
+        assert_eq!(check_source(multiple).unwrap().value(), Value::U64(11));
+        let whole_domain = "fn id(x: U64) -> U64 ensures result == x { x } fn main() -> U64 { id(18446744073709551615) }";
+        assert_eq!(
+            check_source(whole_domain).unwrap().value(),
+            Value::U64(u64::MAX)
+        );
+        assert!(check_source("fn f(x: U64) -> U64 requires x <= 10 ensures result == x + 1 { x + 1 } fn main() -> U64 { f(11) }").is_err());
+        // An unused, universally unsafe function must prevent a strict build.
+        assert!(check_source("fn bad(x: U64) -> U64 { x + 1 } fn main() -> U64 { 42 }").is_err());
+        let (text, _) = prepare(add).unwrap();
+        assert!(text.contains("∀ (a0 : Fin limit)"));
+        assert!(text.contains("helper0_spec"));
+        let changed = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("def helper0_post : Expr :=") {
+                    "def helper0_post : Expr := Expr.boolean false"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            );
+        assert_ne!(text, changed);
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        assert!(check_text(&changed, &lean).is_err());
     }
     #[test]
     fn missing_checker_never_succeeds() {

@@ -24,9 +24,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("check" | "build" | "run") => {
             let proof = niyam_proof::check_source(&source)?;
-            eprintln!(
-                "PASS: Lean checked the closed source-model result and contracts (no axioms)"
-            );
+            eprintln!("PASS: Lean checked main and all universal helper obligations (no axioms)");
             if args[0] == "check" {
                 println!("{}", proof.value());
             } else {

@@ -15,3 +15,7 @@ The witness is proposed by an untrusted Rust evaluator; actual Lean acceptance r
 Run with pinned Lean 4.19.0: `cd proofs && lean Core.lean`. Integrated theorem and native bundle tests: `NIYAM_LEAN=/path/to/lean cargo test --workspace --locked -- --ignored` from repository root. Default proof checker uses PATH; pin the trusted executable using NIYAM_LEAN if necessary.
 
 The next slice must model universal function inputs, modular callees, unbounded contract literals, canonical typed IR and formal or independent source-lowering validation. No claim of general verified Rust or native binary equivalence.
+
+## Universal helper extension
+
+See [UNIVERSAL_PROOFS.md](../UNIVERSAL_PROOFS.md). Numeric helper theorems quantify over every finite U64 parameter tuple, establish precondition definedness and successful result/postcondition for the valid domain. The model contains axiom-free evaluation lemmas for +, -, * and interval certificates; explicit call guards model concrete pre/postcondition checks in main. The final generated theorem includes the proposition and proof of every helper, including unused helpers. This replaces the earlier strict-main-only scope; general helpers beyond this fragment remain unsupported.
