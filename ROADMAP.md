@@ -36,7 +36,9 @@ Typed capability access, deterministic event model, resource quotas, sandbox pol
 
 Specify one supported deterministic concurrency model, cancellation and resource ownership across tasks. Prove or explicitly bound race/deadlock/termination claims. Test schedule/replay and cancellation cases. No blanket support for arbitrary Rust async.
 
-## M6 — optimization (v0.6)
+## M6 — optimization (v0.6, experimental slice brought forward)
+
+M6.1 implements opt-in direct ELF emission for the proved closed-result fragment, with exact byte-count certificates, byte regeneration and reproducible size benchmarks. See TINY_BACKEND.md and BENCHMARKS.md. This is not general runtime code generation and does not complete M1, M2, M6 or M7.
 
 Incremental dependency/proof invalidation, verified or independently validated transformations, measured cold/warm builds and native performance/size. Gate on semantic equivalence tests, cache invalidation and published benchmark reports.
 

@@ -2,6 +2,8 @@
 //! Source-to-model lowering, checker selection, OS and native codegen remain trusted.
 use niyam_eval::Value;
 use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
+mod binary_size;
+pub use binary_size::check_binary_size;
 mod memory;
 mod universal;
 pub use memory::check_memory_source;

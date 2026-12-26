@@ -152,3 +152,106 @@ fn memory_cli_proof_gate() {
     assert!(!output.status.success());
     assert!(!temp.path().join("target/niyam").exists());
 }
+
+#[test]
+fn tiny_fail_closed_without_lean() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-tiny-test").unwrap();
+    let good = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/universal_add.nym"
+    );
+    let result = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-tiny", good, "222"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(!temp.path().join("target/niyam").exists());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn tiny_proof_budget_and_tamper_gate() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-tiny-test").unwrap();
+    let good = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/universal_add.nym"
+    );
+    let bad = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/reject_contract.nym"
+    );
+    let cli = env!("CARGO_BIN_EXE_niyam");
+    let invoke = |args: &[&str]| {
+        Command::new(cli)
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (source, limit) in [(good, "221"), (bad, "512")] {
+        let failure = invoke(&["build-tiny", source, limit]);
+        assert!(!failure.status.success());
+        assert!(failure.stdout.is_empty());
+        assert!(!temp.path().join("target/niyam").exists());
+    }
+    let built = invoke(&["build-tiny", good, "222"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let relative = String::from_utf8(built.stdout).unwrap();
+    let bundle = relative.trim();
+    let dir = temp.path().join(bundle);
+    assert!(invoke(&["verify-tiny", bundle, "222"]).status.success());
+    assert!(!invoke(&["verify-tiny", bundle, "221"]).status.success());
+    assert!(!invoke(&["verify-tiny", bundle, "223"]).status.success());
+    let binary = dir.join("program");
+    let original = fs::read(&binary).unwrap();
+    assert_eq!(original.len(), 222);
+    let result = Command::new(&binary).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"42\n");
+    let mut modified = original.clone();
+    modified[221] = b'!';
+    fs::write(&binary, modified).unwrap();
+    assert!(!invoke(&["verify-tiny", bundle, "222"]).status.success());
+    fs::write(&binary, original.clone()).unwrap();
+    fs::write(dir.join("size.lean"), "tampered").unwrap();
+    assert!(!invoke(&["verify-tiny", bundle, "222"]).status.success());
+    let second = invoke(&["build-tiny", good, "222"]);
+    assert!(second.status.success());
+    let second_path = String::from_utf8(second.stdout).unwrap();
+    assert_eq!(
+        fs::read(temp.path().join(second_path.trim()).join("program")).unwrap(),
+        original
+    );
+    // Exercise nontrivial output widths, boolean type and maximum U64.
+    for (source, expected) in [
+        ("fn main() -> U64 { 0 }", "0\n"),
+        (
+            "fn main() -> U64 { 18446744073709551615 }",
+            "18446744073709551615\n",
+        ),
+        ("fn main() -> Bool { true }", "true\n"),
+        ("fn main() -> Bool { false }", "false\n"),
+    ] {
+        fs::write(temp.path().join("edge.nym"), source).unwrap();
+        let built = invoke(&["build-tiny", "edge.nym", "240"]);
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let relative = String::from_utf8(built.stdout).unwrap();
+        let result = Command::new(temp.path().join(relative.trim()).join("program"))
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(result.stdout, expected.as_bytes());
+    }
+}

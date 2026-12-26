@@ -20,7 +20,7 @@ fn native_source(value: Value) -> String {
         Value::Bool(b) => format!("fn main() {{ println!(\"{{}}\", {b}); }}\n"),
     }
 }
-fn regular_file(path: &Path, max: u64) -> Result<()> {
+pub(crate) fn regular_file(path: &Path, max: u64) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_file() || metadata.len() > max {
         return Err(
@@ -29,7 +29,7 @@ fn regular_file(path: &Path, max: u64) -> Result<()> {
     }
     Ok(())
 }
-fn digest(path: &Path) -> Result<String> {
+pub(crate) fn digest(path: &Path) -> Result<String> {
     regular_file(path, 64 * 1024 * 1024)?;
     let out = Command::new("sha256sum")
         .arg("--")

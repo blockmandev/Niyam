@@ -10,6 +10,8 @@ The current syntax/core/eval/proof/cli slice adds axiom-free interval proof gene
 
 The separate experimental M2.1 memory-check command lowers closed .nymem resource traces via niyam-ownership and checks the embedded Lean memory model through niyam-proof. It cannot generate native code or change the M1 strict pipeline. See MEMORY_PROTOTYPE.md.
 
+The experimental tiny profile uses a separate safe-Rust direct ELF encoder for the same proved closed main result, plus Lean exact byte-count proof and byte regeneration on inspection. No runtime code for general computation, linker or external libraries; see TINY_BACKEND.md.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).
