@@ -235,7 +235,7 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                             "E_TOKEN",
                             Span { start, end: i },
                             "unsupported character",
-                        ))
+                        ));
                     }
                 }
             }

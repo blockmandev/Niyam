@@ -10,7 +10,9 @@ fn main() -> ExitCode {
     }
     match args[0].to_str() {
         Some("check" | "build" | "run" | "verify") => {
-            eprintln!("E_PROOF_UNAVAILABLE: strict proof integration is not implemented; no verified output or executable produced");
+            eprintln!(
+                "E_PROOF_UNAVAILABLE: strict proof integration is not implemented; no verified output or executable produced"
+            );
             return ExitCode::FAILURE;
         }
         Some("eval") => {}
