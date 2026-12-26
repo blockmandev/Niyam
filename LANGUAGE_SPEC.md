@@ -1,6 +1,6 @@
 # Niyam language specification — draft 0.1
 
-Status: proposed normative semantics; no implementation or machine-checked theorem exists yet. Changes to normative rules require maintainer review and a specification revision. Examples are design examples, not compiled programs.
+Status: proposed normative semantics; the initial contract-free reference evaluator and a separate closed-expression Lean model implement only a subset. No source-bound proof or verified native compiler exists yet. Changes to normative rules require maintainer review and a specification revision. Examples are design examples, not compiled programs.
 
 ## 1. Semantic foundation
 

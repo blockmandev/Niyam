@@ -4,6 +4,10 @@
 
 Rust implementation, Linux x86-64 first, Cargo workspace, independent formal model in Lean 4. Initial output is Rust source compiled by a pinned rustc toolchain. No resident proof runtime or required language compiler in the final application. Native size and compile-time claims require measurement. No custom verified optimizer, standard library, async or foreign bridge is implemented yet.
 
+## Implementation status
+
+The first Rust syntax/core/eval/cli crates are a reference-evaluation slice, not the complete typed IR or proof pipeline. The Lean closed-expression model is separate. See [IMPLEMENTATION.md](IMPLEMENTATION.md). No strict build is permitted until the proof integration is implemented.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).
