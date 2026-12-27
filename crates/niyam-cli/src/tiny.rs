@@ -13,7 +13,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HEADER: u64 = 64;
 const PHDR: u64 = 56;
-const ENTRY: u64 = HEADER + 2 * PHDR;
+pub(crate) const ENTRY: u64 = HEADER + 2 * PHDR;
 const MAX_BINARY: u64 = 512;
 const FILES: [&str; 4] = ["program.nym", "proof.lean", "size.lean", "program"];
 

@@ -333,3 +333,11 @@ Lean checks conservation, abstract U64 arithmetic, count and projection.
 The direct ELF uses two distinct state registers and one countdown register;
 its source-bound bundle uses a separate manifest version and exact byte
 replay. Native encoding and I/O are trusted. See PAIR_LOOP.md.
+
+## M8.3 — ranked while and nested countdown
+
+The while_verified profile checks a natural descending state measure and
+optional inner countdown, and returns the actual outer iteration count.
+An independent Lean loop-core byte decoder checks register/immediate and
+branch encodings and binds them to the source plan. Full native semantics,
+source bridge and platform adapters remain trusted. See WHILE_LOOP.md.

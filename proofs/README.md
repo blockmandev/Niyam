@@ -80,3 +80,10 @@ donor bounds, preservation, loop induction with exact count and projection
 bounds. Generated preservation and program_ok bind the admitted plan to
 its declared total. Native and source-to-model correspondence remain
 trusted. See PAIR_LOOP.md.
+
+WhileLoop.lean proves eight axiom-free generic theorems for non-increasing
+checked transitions, strict decrease, inner-countdown induction, bounded
+abstract outer termination and decoded-loop-core termination. Generated
+program_ok, exact_decode and native_core_ok bind the source and actual core
+byte list. Template interpretation as real x86 semantics, region boundaries,
+source bridge and platform adapters remain trusted. See WHILE_LOOP.md.
