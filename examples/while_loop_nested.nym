@@ -1,0 +1,8 @@
+fn main(n: U64) -> U64
+    requires n <= 2500000
+    ensures result <= 2500000
+{
+    while_verified(n, state > 0, state,
+        while_countdown(4, inner > 0, inner, inner - 1,
+            if state < 3 { 0 } else { state - 3 }), iterations)
+}

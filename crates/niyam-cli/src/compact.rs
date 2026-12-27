@@ -3,8 +3,8 @@
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CompactPlan, LoopPlan,
-    LoopStep, LoopTree, PairAction, PairSide, PairStep, runtime::Code,
+    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CheckedWhile,
+    CompactPlan, LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -446,6 +446,62 @@ fn pair_loop_plan_image(
     });
     m.write_u64()
 }
+/// Emit the restricted while profile. The returned ELF region is separately
+/// decoded by Lean, including both backward edges of the nested variant.
+pub(crate) fn while_image(proof: &CheckedWhile) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    while_plan_image(proof.limit(), proof.stride(), proof.batch())
+}
+fn while_plan_image(
+    limit: u64,
+    stride: u64,
+    batch: u64,
+) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    m.emit(&[0x45, 0x31, 0xc9]); // xor r9d,r9d: outer iteration count
+    let outer = m.pos();
+    m.emit(&[0x48, 0x85, 0xc0]); // test rax,rax
+    let done = m.short(0x74);
+    m.emit(&[0x49, 0xff, 0xc1]); // inc r9
+    if batch > 1 {
+        m.emit(&[0x41, 0xb8]); // mov r8d, batch
+        m.emit(&u32::try_from(batch)?.to_le_bytes());
+    }
+    let inner = m.pos();
+    let k = u32::try_from(stride)?.to_le_bytes();
+    m.emit(&[0x48, 0x3d]);
+    m.emit(&k); // cmp rax,k
+    let zero = m.short(0x72);
+    m.emit(&[0x48, 0x2d]);
+    m.emit(&k); // sub rax,k
+    let join = m.short(0xeb);
+    m.patch_short(zero, m.pos())?;
+    m.emit(&[0x31, 0xc0]); // saturation to zero
+    m.patch_short(join, m.pos())?;
+    if batch > 1 {
+        m.emit(&[0x49, 0xff, 0xc8]); // dec r8
+        m.condition(5, inner)?;
+    }
+    let again = m.short(0xeb);
+    m.patch_short(again, outer)?;
+    m.patch_short(done, m.pos())?;
+    m.emit(&[0x4c, 0x89, 0xc8]); // mov rax,r9: return actual count
+    let end = m.pos();
+    let range = (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end);
+    Ok((m.write_u64()?, range))
+}
+
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -636,6 +692,20 @@ mod tests {
                     _ => (1, u64::MAX - 1),
                 };
                 run(&path, 1, if projection == PairSide::Left { l } else { r });
+            }
+        }
+    }
+
+    #[test]
+    fn while_native_matches_independent_reference() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-while-native").unwrap();
+        let path = temp.path().join("program");
+        for (k, b) in [(1, 1), (3, 1), (7, 4), (10000000, 1000)] {
+            let (image, range) = while_plan_image(100, k, b).unwrap();
+            assert_eq!(range.len(), if b == 1 { 34 } else { 45 });
+            install(&path, &image);
+            for n in 0..=100 {
+                run(&path, n, n.div_ceil(k * b));
             }
         }
     }

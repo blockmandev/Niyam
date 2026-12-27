@@ -363,3 +363,20 @@ Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/pair-loop-size.sh`.
 These are different workloads from previous milestones; not a speed
 comparison. Sizes exclude source, proof, compiler and verifier. Encoder,
 native loop control and I/O remain trusted.
+
+## M8.3 — ranked while and nested countdown, executable size
+
+Measured locally on Linux x86-64, Rust 1.101.0 and Lean 4.19.0. Both
+actual runtime-count executables independently replay-verify within
+512 bytes. The returned value is the actual outer iteration count.
+
+| Source | ELF bytes | Input 0 | Input 13 | Maximum input | Output at maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ranked while (stride 3) | 359 | 0 | 5 | 10,000,000 | 3,333,334 |
+| Nested countdown (batch 4, stride 3) | 370 | 0 | 2 | 2,500,000 | 208,334 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/while-loop-size.sh`.
+[Raw sizes, hashes, inputs and outputs](benchmarks/while-loop-size-linux-x86_64.tsv).
+These are distinct workloads; no speed comparison is inferred. External
+proof bundles, compiler and verifier are excluded. Native template
+semantics and platform adapters remain trusted.

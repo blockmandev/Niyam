@@ -1,0 +1,262 @@
+//! Restricted source-bound termination proof and independent loop-core decoder.
+use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
+
+const MODEL: &str = include_str!("../../../proofs/WhileLoop.lean");
+const DECIDE: &str = "(of_decide_eq_true rfl)";
+const MAX_WORK: u64 = 10_000_000;
+
+pub struct CheckedWhile {
+    source: String,
+    text: String,
+    limit: u64,
+    stride: u64,
+    batch: u64,
+}
+impl CheckedWhile {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+    pub fn stride(&self) -> u64 {
+        self.stride
+    }
+    pub fn batch(&self) -> u64 {
+        self.batch
+    }
+    /// Bind actual emitted loop-core bytes to the decoded checked plan.
+    /// The source/ELF boundary and native adapter remain trusted.
+    pub fn certify_core(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
+        if bytes.len() > 64 {
+            return Err(scope());
+        }
+        let list = bytes
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let k = self.stride;
+        let b = self.batch;
+        let limit = self.limit;
+        let text = format!(
+            r#"{}
+namespace NiyamGenerated
+open NiyamWhileLoop
+def coreBytes : List Nat := [{list}]
+theorem exact_decode : decode coreBytes = some ({k},{b}) := rfl
+theorem native_core_ok (n : Nat) (hn : n ≤ {limit}) :
+    ∃ c, decodedRun coreBytes n n = some (0,c) ∧ c ≤ n := by
+  exact decoded_terminates coreBytes {k} {} n n exact_decode {DECIDE}
+    (Nat.lt_of_le_of_lt hn {DECIDE}) (Nat.le_refl n)
+#print axioms exact_decode
+#print axioms native_core_ok
+end NiyamGenerated
+"#,
+            self.text,
+            b - 1
+        );
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        check_reports(
+            &text,
+            &lean,
+            &[
+                AXIOM_REPORT,
+                "'NiyamGenerated.exact_decode' does not depend on any axioms",
+                "'NiyamGenerated.native_core_ok' does not depend on any axioms",
+            ],
+        )?;
+        Ok(text)
+    }
+}
+fn scope() -> Diagnostic {
+    err(
+        "E_WHILE_SCOPE",
+        "expected while_verified(n, state > 0, state, descending transition, iterations)",
+    )
+}
+fn num(e: &Expr) -> Result<u64, Diagnostic> {
+    if let ExprKind::Number(n) = e.kind {
+        Ok(n)
+    } else {
+        Err(scope())
+    }
+}
+fn named(e: &Expr, n: &str) -> bool {
+    matches!(&e.kind, ExprKind::Name(s) if s==n)
+}
+fn binary(e: &Expr, op: Op, name: &str) -> Result<u64, Diagnostic> {
+    if let ExprKind::Binary(o, a, b) = &e.kind
+        && *o == op
+        && named(a, name)
+    {
+        return num(b);
+    }
+    Err(scope())
+}
+fn transition(e: &Expr) -> Result<u64, Diagnostic> {
+    if let Ok(1) = binary(e, Op::Sub, "state") {
+        return Ok(1);
+    }
+    let ExprKind::If(guard, a, b) = &e.kind else {
+        return Err(err(
+            "E_WHILE_MEASURE",
+            "transition must strictly decrease the natural state without borrowing",
+        ));
+    };
+    let k = binary(guard, Op::Lt, "state")?;
+    if !a.bindings.is_empty()
+        || !b.bindings.is_empty()
+        || k == 0
+        || k > 10_000_000
+        || num(&a.result)? != 0
+        || binary(&b.result, Op::Sub, "state")? != k
+    {
+        return Err(err(
+            "E_WHILE_MEASURE",
+            "expected positive guarded saturating subtraction",
+        ));
+    }
+    Ok(k)
+}
+fn prepare(source: &str) -> Result<CheckedWhile, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let [(param, _, Type::U64)] = f.params.as_slice() else {
+        return Err(scope());
+    };
+    if f.name != "main"
+        || f.result != Type::U64
+        || ["state", "inner", "iterations"].contains(&param.as_str())
+        || !f.body.bindings.is_empty()
+    {
+        return Err(scope());
+    }
+    let limit = binary(f.requires.as_ref().ok_or_else(scope)?, Op::Le, param)?;
+    let post = binary(f.ensures.as_ref().ok_or_else(scope)?, Op::Le, "result")?;
+    if post < limit {
+        return Err(err(
+            "E_WHILE_POST",
+            "iteration result bound must cover the admitted input range",
+        ));
+    }
+    let ExprKind::Call(name, args) = &f.body.result.kind else {
+        return Err(scope());
+    };
+    let [seed, guard, measure, body, output] = args.as_slice() else {
+        return Err(scope());
+    };
+    if name != "while_verified"
+        || !named(seed, param)
+        || binary(guard, Op::Gt, "state")? != 0
+        || !named(measure, "state")
+        || !named(output, "iterations")
+    {
+        return Err(scope());
+    }
+    let (batch, stride) = if let ExprKind::Call(name, args) = &body.kind {
+        let [count, guard, measure, update, action] = args.as_slice() else {
+            return Err(scope());
+        };
+        let batch = num(count)?;
+        if name != "while_countdown"
+            || !(2..=1000).contains(&batch)
+            || binary(guard, Op::Gt, "inner")? != 0
+            || !named(measure, "inner")
+            || binary(update, Op::Sub, "inner")? != 1
+        {
+            return Err(err(
+                "E_WHILE_MEASURE",
+                "nested countdown requires positive literal 2..1000 and unit decrease",
+            ));
+        }
+        if !matches!(action.kind, ExprKind::If(..)) {
+            return Err(err(
+                "E_WHILE_MEASURE",
+                "nested action must saturate even after state reaches zero",
+            ));
+        }
+        (batch, transition(action)?)
+    } else {
+        (1, transition(body)?)
+    };
+    if limit > MAX_WORK || limit.checked_mul(batch).is_none_or(|w| w > MAX_WORK) {
+        return Err(err(
+            "E_WHILE_LIMIT",
+            "maximum conservative work exceeds 10000000 transitions",
+        ));
+    }
+    let text = format!(
+        r#"{MODEL}
+namespace NiyamGenerated
+open NiyamWhileLoop
+theorem program_ok (n : Nat) (hn : n ≤ {limit}) :
+    ∃ c, run {stride} {batch} n n = some (0,c) ∧ c ≤ n ∧ c ≤ {post} := by
+  obtain ⟨c,h,hc⟩ := terminates {stride} {} n n {DECIDE}
+    (Nat.lt_of_le_of_lt hn {DECIDE}) (Nat.le_refl n)
+  exact ⟨c,h,hc,Nat.le_trans hc (Nat.le_trans hn {DECIDE})⟩
+#print axioms program_ok
+end NiyamGenerated
+"#,
+        batch - 1
+    );
+    Ok(CheckedWhile {
+        source: source.to_owned(),
+        text,
+        limit,
+        stride,
+        batch,
+    })
+}
+pub fn check_while(source: &str) -> Result<CheckedWhile, Diagnostic> {
+    let p = prepare(source)?;
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_text(&p.text, &lean)?;
+    Ok(p)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const GOOD: &str = include_str!("../../../examples/while_loop.nym");
+    const NESTED: &str = include_str!("../../../examples/while_loop_nested.nym");
+    #[test]
+    fn rejects_non_decreasing_and_unsafe() {
+        assert!(prepare(GOOD).is_ok());
+        assert!(prepare(NESTED).is_ok());
+        for bad in [
+            GOOD.replace("state - 3", "state + 3"),
+            GOOD.replace("state < 3", "state < 0"),
+            GOOD.replace("state - 3", "state - 4"),
+            GOOD.replace("state > 0", "state > 1"),
+            GOOD.replace("state,\n", "n,\n"),
+            GOOD.replace("result <= 10000000", "result <= 9"),
+            NESTED.replace("inner - 1", "inner + 1"),
+            NESTED.replace("if state < 3 { 0 } else { state - 3 }", "state - 1"),
+            NESTED.replace("2500000", "10000000"),
+        ] {
+            assert!(prepare(&bad).is_err(), "{bad}");
+        }
+    }
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn proof_and_wrong_witness() {
+        let p = check_while(GOOD).unwrap();
+        assert!(check_while(NESTED).is_ok());
+        let core = [
+            69, 49, 201, 72, 133, 192, 116, 23, 73, 255, 193, 72, 61, 3, 0, 0, 0, 114, 8, 72, 45,
+            3, 0, 0, 0, 235, 2, 49, 192, 235, 228, 76, 137, 200,
+        ];
+        assert!(p.certify_core(&core).is_ok());
+        for pos in [2, 7, 13, 18, 21, 30, 33] {
+            let mut changed = core;
+            changed[pos] ^= 1;
+            assert!(p.certify_core(&changed).is_err(), "mutated byte {pos}");
+        }
+        let bad = p.text.replace("some (0,c)", "some (1,c)");
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        assert!(check_text(&bad, &lean).is_err());
+    }
+}

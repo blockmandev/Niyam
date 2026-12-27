@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.2 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops with axiom-free abstract loop proofs. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.3 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent exact loop-core template decoding. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.2
+## Verified implementation results — M8.3
 
-Local M8.2 candidate: **34/34 standard Rust tests passed**, both new explicit pair-loop proof and native tamper-rejection tests passed. All 10 named generic pair-loop theorems are axiom-free. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
+Local M8.3 candidate: **36/36 standard Rust tests passed**, both new explicit termination and native tamper-rejection tests passed. Eight named generic while-loop theorems are axiom-free, as are the generated source and decoded-core theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
 
-### Completed CI baseline — M8.1
+### Completed CI baseline — M8.2
 
-Latest completed [GitHub Actions verification (main, M8.1)](https://github.com/blockmandev/Niyam/actions/runs/52043017594), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #17, M8.2)](https://github.com/blockmandev/Niyam/actions/runs/52043883126), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 32/32 passed |
-| Explicit integration and proof test functions | 24/24 passed |
-| **Total test functions** | **56/56 passed** |
-| M8.1 named abstract loop theorems | 8, no axioms |
+| Standard Rust test functions | 34/34 passed |
+| Explicit integration and proof test functions | 26/26 passed |
+| **Total test functions** | **60/60 passed** |
+| M8.2 named abstract pair-loop theorems | 10, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -41,6 +41,8 @@ Latest completed [GitHub Actions verification (main, M8.1)](https://github.com/b
 | M7.9 10 million iterations, median | 9.055 ms |
 | M8.2 guarded transfer | 398 bytes |
 | M8.2 simultaneous swap | 360 bytes |
+| M8.3 ranked while | 359 bytes |
+| M8.3 nested countdown | 370 bytes |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -100,7 +102,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
-| M8 — Developer-defined verified control flow | M8.2 two-state simultaneous conservation loops |
+| M8 — Developer-defined verified control flow | M8.3 ranked while and nested countdown |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -375,6 +377,36 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-pair-loop tar
 
 See [pair loop profile](PAIR_LOOP.md) and [measured sizes](BENCHMARKS.md#m82--relational-conservation-loops-executable-size).
 
+## M8.3 — mathematically ranked while loops
+
+```niyam
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result <= 10000000
+{
+    while_verified(n, state > 0, state,
+        if state < 3 { 0 } else { state - 3 }, iterations)
+}
+```
+
+The natural state measure strictly decreases at every positive outer
+iteration. Lean establishes termination of the checked abstract run,
+zero final state, and a count bounded by the input. The nested
+countdown variant also proves the inner loop completes. Independent
+Lean template decoding checks the actual loop-core immediate, register
+and branch bytes, binds them to the abstract plan and checks its
+termination theorem. The complete ELF is regenerated exactly.
+The real x86 interpretation, ELF core boundaries, source lowering
+and platform adapters remain trusted; no general machine-code proof.
+
+The single while executable is **359 bytes**; nested countdown is
+**370 bytes**. Both replay-verify under a 512-byte cap, and return
+the actual outer iteration count. At 13 the outputs are 5 and 2.
+
+See [ranked while profile](WHILE_LOOP.md) and [measured sizes](BENCHMARKS.md#m83--ranked-while-and-nested-countdown-executable-size).
+General ranking measures, arbitrary loop bodies and deeper nesting
+remain open.
+
 ## Design principles
 
 - **Defined behavior:** a pure computation has a unique specified result for every permitted input; total functions additionally prove termination. Effects are explicit.
@@ -430,6 +462,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Agent and contributor rules](AGENTS.md)
 - [Benchmark methodology](BENCHMARKS.md)
 - [Two-state conservation loops](PAIR_LOOP.md)
+- [Ranked while and nested countdown](WHILE_LOOP.md)
 
 ## Influences, not dependencies or endorsements
 

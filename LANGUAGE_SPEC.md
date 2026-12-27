@@ -97,3 +97,11 @@ repeat_pair with simultaneous paired updates and a literal conservation
 relation. See [Pair loop profile](PAIR_LOOP.md) for precise grammar,
 admission, semantics and trust boundary. General tuple and arbitrary
 relational/iteration-dependent invariants remain outside the profile.
+
+## Experimental M8.3 profile (not v0.1 core)
+
+The opt-in build-while / verify-while commands admit a restricted
+while_verified expression with natural state ranking and optional
+while_countdown transition. The source grammar, checked semantics,
+limits and trust boundary are specified in [WHILE_LOOP.md](WHILE_LOOP.md).
+General while statements and arbitrary termination measures remain open.

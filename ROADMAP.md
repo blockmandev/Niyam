@@ -64,7 +64,7 @@ Define lower IR and target machine semantics. Prove transformations or translati
 
 - M8.1: experimental single-state `repeat_verified` with developer-defined inclusive interval invariant and arithmetic/conditional transition; axiom-free initialization/preservation, checked arithmetic, postcondition and exact count; direct ELF with exact source proof and byte replay. See CUSTOM_LOOP.md.
 - M8.2: experimental two-state simultaneous updates and relational conservation invariant; guarded balanced transfers, swap, hold and reset, axiom-free abstract checked loop and exact byte regeneration. See PAIR_LOOP.md. Arbitrary relational/iteration-dependent invariants, more states and general expressions remain open.
-- M8.3: verified termination measures for general while loops and nested loops; independent native backward-branch and register/stack correctness.
+- M8.3: experimental ranked while and one nested countdown with axiom-free abstract termination and count proof; independent exact loop-core template decoder binds native register/immediate/branch bytes to the abstract plan. See WHILE_LOOP.md. General ranking functions, arbitrary nested loops, full native instruction/stack correctness and machine-code correspondence remain open.
 
 ## Future application target — blockchain and contracts (not scheduled)
 
