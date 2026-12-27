@@ -182,6 +182,44 @@ impl Encoder {
         Ok(tiny::elf(&self.code))
     }
 }
+/// One decimal U64 argv argument under Linux x86-64 process-entry ABI.
+pub(crate) fn input_image(proof: &niyam_proof::CheckedInput) -> Result<Vec<u8>> {
+    let mut enc = Encoder::default();
+    // argc must equal two (program name plus exactly one argument).
+    enc.emit(&[0x48, 0x83, 0x3c, 0x24, 2]);
+    enc.fault_if(0x85);
+    // RSI = argv[1], RAX = accumulator, R8D = digit count, RCX = 10.
+    enc.emit(&[
+        0x48, 0x8b, 0x74, 0x24, 16, 0x31, 0xc0, 0x45, 0x31, 0xc0, 0xb9, 10, 0, 0, 0,
+    ]);
+    let start = enc.code.len();
+    enc.emit(&[0x0f, 0xb6, 0x16, 0x84, 0xd2]); // movzx edx,[rsi]; test dl,dl
+    let done = enc.rel(&[0x0f, 0x84]);
+    enc.emit(&[0x41, 0x83, 0xf8, 20]); // cmp r8d,20
+    enc.fault_if(0x83); // unsigned count >= 20
+    enc.emit(&[0x83, 0xea, 48, 0x83, 0xfa, 9]); // sub edx,'0'; cmp edx,9
+    enc.fault_if(0x87); // unsigned > 9, including bytes below '0'
+    enc.emit(&[0x41, 0x89, 0xd1, 0x48, 0xf7, 0xe1]); // mov r9d,edx; mul rcx
+    enc.fault_if(0x82);
+    enc.emit(&[0x4c, 0x01, 0xc8]); // add rax,r9
+    enc.fault_if(0x82);
+    enc.emit(&[0x48, 0xff, 0xc6, 0x41, 0xff, 0xc0]); // inc rsi; inc r8d
+    let again = enc.rel(&[0xe9]);
+    enc.patch(again, start)?;
+    enc.patch(done, enc.code.len())?;
+    enc.emit(&[0x45, 0x85, 0xc0]); // reject empty argument
+    enc.fault_if(0x84);
+    enc.emit(&[0x50]); // persistent stack slot for parameter
+    for guard in proof.guards() {
+        enc.lower(guard)?;
+        enc.emit(&[0x58, 0x48, 0x85, 0xc0]);
+        enc.fault_if(0x84);
+    }
+    enc.lower(proof.body())?;
+    // Remove the original parameter while preserving the result.
+    enc.lower(&Code::DropBelow(1))?;
+    enc.finish(Value::U64(0))
+}
 fn image(c: &Code, value: Value) -> Result<Vec<u8>> {
     Ok(image_with_boundary(c, value)?.0)
 }

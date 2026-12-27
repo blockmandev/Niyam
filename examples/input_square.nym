@@ -1,0 +1,6 @@
+fn main(x: U64) -> U64
+    requires x <= 4294967295
+    ensures result == x * x
+{
+    x * x
+}

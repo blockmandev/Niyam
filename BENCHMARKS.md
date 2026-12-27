@@ -134,3 +134,20 @@ no new timing measurement is claimed. Build and verification do additional
 offline work. Reproduce with
 `NIYAM_LEAN=/path/to/lean bash benchmarks/native-checked-size.sh`.
 [Raw hashes](benchmarks/native-checked-size-linux-x86_64.tsv).
+
+
+## M7.4 — real runtime input, direct ELF
+
+| Program | ELF bytes | Input 41 | Input 100 |
+| --- | ---: | ---: | ---: |
+| Add one | 441 | 42 | 101 |
+| Square | 446 | 1681 | 10000 |
+
+Same executable per source for both distinct arguments. Both proof bundles
+replayed and both outputs matched expected. The file sizes include the ELF
+header, argument parser, precondition guards, calculation, decimal output
+and exit stubs. The proof remains external. Reproduce:
+`NIYAM_LEAN=/path/to/lean bash benchmarks/input-size.sh`.
+[Raw SHA-256 and output values](benchmarks/input-size-linux-x86_64.tsv).
+This does not compare speed with Rust, C or Zig or establish universal
+machine-code correctness.
