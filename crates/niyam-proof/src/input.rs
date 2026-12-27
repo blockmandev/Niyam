@@ -158,3 +158,69 @@ end NiyamInputGenerated
         body: code,
     })
 }
+
+// The private constructor ensures the unchecked emitter receives only a body
+// with a replayed universal no-carry/no-borrow certificate.
+pub struct CheckedOptimizedInput {
+    input: CheckedInput,
+    text: String,
+}
+impl CheckedOptimizedInput {
+    pub fn input(&self) -> &CheckedInput {
+        &self.input
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+pub fn check_optimized_input(source: &str) -> Result<CheckedOptimizedInput, Diagnostic> {
+    let input = check_input(source)?;
+    let text = format!(
+        r#"{}
+{}
+{}
+namespace NiyamInputOptimizationGenerated
+open Niyam NiyamRuntime NiyamInputGenerated
+theorem optimized_ok (a : Fin limit)
+    (hp : specEval [.num a.val] helper0_pre = .ok (.boolean true)) :
+    ∃ n : Fin limit,
+      NiyamRuntime.run inputCode [.num a] = .ok [.num n, .num a] ∧
+      NiyamInputOptimize.unchecked inputCode [a.val] = some ([n.val, a.val], true) ∧
+      specEval [.num n.val, .num a.val] helper0_post = .ok (.boolean true) := by
+  obtain ⟨n, hn, post⟩ := (helper0_ok a).2.2.2.2 hp
+  have hc := NiyamInput.compile_correct inputTree [] (.num a) (.num n) (by rw [input_source]; exact hn)
+  change NiyamRuntime.run (NiyamInput.compile inputTree 0) [.num a] = .ok [.num n, .num a] at hc
+  rw [input_compile] at hc
+  have hu := NiyamInputOptimize.unchecked_correct inputTree [] a n (by rw [input_source]; exact hn)
+  change NiyamInputOptimize.unchecked (NiyamInput.compile inputTree 0) [a.val] = some ([n.val, a.val], true) at hu
+  rw [input_compile] at hu
+  exact ⟨n, hc, hu, post⟩
+#print axioms optimized_ok
+end NiyamInputOptimizationGenerated
+"#,
+        input.text(),
+        include_str!("../../../proofs/Native.lean"),
+        include_str!("../../../proofs/InputOptimize.lean")
+    );
+    if text.len() > 524_288 {
+        return Err(err(
+            "E_LIMIT",
+            "generated optimization proof exceeds size limit",
+        ));
+    }
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_reports(
+        &text,
+        &lean,
+        &[
+            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+            "'NiyamInputOptimize.word_agrees' does not depend on any axioms",
+            "'NiyamInputOptimize.nat_slot' does not depend on any axioms",
+            "'NiyamInputOptimize.unchecked_binary' does not depend on any axioms",
+            "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
+            "'NiyamInputOptimizationGenerated.optimized_ok' does not depend on any axioms",
+        ],
+    )?;
+    Ok(CheckedOptimizedInput { input, text })
+}

@@ -151,3 +151,21 @@ and exit stubs. The proof remains external. Reproduce:
 [Raw SHA-256 and output values](benchmarks/input-size-linux-x86_64.tsv).
 This does not compare speed with Rust, C or Zig or establish universal
 machine-code correctness.
+
+## M7.5 — proof-driven arithmetic branch removal
+
+Measured local Linux x86-64, pinned Rust 1.101.0 and Lean 4.19.0.
+All six artifacts built, replay-verified and executed with both 41 and 100;
+outputs matched the checked baseline and expected values.
+
+| Program | Guarded ELF | Optimized ELF | Saved | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Add one | 441 | 435 | 6 | 1.36% |
+| Square | 446 | 440 | 6 | 1.35% |
+| Subtract and multiply | 477 | 465 | 12 | 2.52% |
+
+One six-byte conditional branch per proved body arithmetic instruction
+is eliminated. This is a static size/instruction-count result, not a
+measured runtime speedup. The parser and precondition remain guarded.
+Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/input-opt-size.sh`.
+[Raw SHA-256 and output results](benchmarks/input-opt-size-linux-x86_64.tsv).

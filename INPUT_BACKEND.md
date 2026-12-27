@@ -69,3 +69,8 @@ returns 42 and 101 for inputs 41 and 100; the same 446-byte square image
 returns 1681 and 10000. The proof and size replay passed before execution.
 See BENCHMARKS.md and benchmarks/input-size-linux-x86_64.tsv.
 No new comparative speed claim; proof work happens offline.
+
+
+The separate M7.5 `build-input-opt` profile can omit body arithmetic fault
+branches after additional axiom-free proof replay. The M7.4 guarded
+commands and their bundle format remain unchanged. See INPUT_OPTIMIZATION.md.

@@ -33,3 +33,11 @@ Native.lean is appended after Core.lean and Runtime.lean. It defines a independe
 NativeControlFlowTests.lean is appended after Native.lean in CI to check six concrete CFG assertions by kernel reduction, including invalid dormant paths and a mutation that preserves the taken-path result.
 
 Input.lean follows Core.lean and Runtime.lean. It proves arithmetic-tree-to-stack compilation for any saved operand prefix and input slot, conditional on successful source evaluation. The input profile binds the actual lowered source and the exact stack body and checks input_ok for every permitted U64 argument. Native adapter and guard semantics remain trusted.
+
+
+InputOptimize.lean follows Core, Runtime, Input and Native. Four generic
+axiom-free lemmas establish equivalence of successful checked arithmetic
+and unchecked abstract word evaluation, including false carry/borrow at
+every operation. The generated optimized_ok theorem binds the exact
+structured body under the universal source precondition. Native admission
+guards and encoding remain trusted; see INPUT_OPTIMIZATION.md.

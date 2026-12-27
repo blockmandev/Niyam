@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.4 bounded runtime input prototype |
+| M7 — Verified compiler backend | M7.5 proof-driven arithmetic-check elimination prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -195,6 +195,24 @@ supported. The input adapter, machine-code encoding, precondition guard
 lowering and output adapter remain trusted. Exact regeneration and
 byte-count proofs are required; this is not universal native-byte
 verification. See [INPUT_BACKEND.md](INPUT_BACKEND.md).
+
+## Proof-driven check elimination — experimental M7.5
+
+Niyam can now remove body arithmetic overflow/underflow checks **only
+after an axiom-free universal Lean theorem proves that none can fire for
+any permitted U64 input**. The guarded profile stays available.
+
+| Same runtime program | Guarded | Proof-optimized | Saved |
+| --- | ---: | ---: | ---: |
+| Add one | 441 B | 435 B | 6 B |
+| Square | 446 B | 440 B | 6 B |
+| Subtract and multiply | 477 B | 465 B | 12 B |
+
+The executable retains input syntax, decimal overflow and precondition
+guards. Proofs remain external, and verification regenerates identical
+bytes. One branch is removed per arithmetic operation; no measured speedup
+or universal native-code proof is claimed. See [M7.5](INPUT_OPTIMIZATION.md)
+and [benchmarks](BENCHMARKS.md).
 
 ## Design principles
 

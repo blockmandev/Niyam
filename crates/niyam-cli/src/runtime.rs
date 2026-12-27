@@ -133,6 +133,32 @@ impl Encoder {
         }
         Ok(())
     }
+    // Only called with the body of CheckedOptimizedInput. Keep parser and
+    // precondition lowering on the ordinary guarded path.
+    fn lower_proven_body(&mut self, c: &Code) -> Result<()> {
+        if self.code.len() > 512 {
+            return Err("E_RUNTIME_LIMIT: instruction budget exceeded".into());
+        }
+        match c {
+            Code::Num(_) | Code::Load(_) => self.lower(c)?,
+            Code::Seq(a, b) => {
+                self.lower_proven_body(a)?;
+                self.lower_proven_body(b)?;
+            }
+            Code::Binary(op @ (Op::Add | Op::Sub | Op::Mul)) => {
+                self.emit(&[0x59, 0x58]);
+                self.emit(match op {
+                    Op::Add => &[0x48, 0x01, 0xc8],
+                    Op::Sub => &[0x48, 0x29, 0xc8],
+                    Op::Mul => &[0x48, 0xf7, 0xe1],
+                    _ => unreachable!(),
+                });
+                self.emit(&[0x50]);
+            }
+            _ => return Err("E_RUNTIME_CODE: unsupported proven body instruction".into()),
+        }
+        Ok(())
+    }
     fn finish(mut self, value: Value) -> Result<Vec<u8>> {
         // Use the *type* only, not the proved runtime value. Decimal formatting
         // converts the actual RAX result at runtime, including zero and MAX.
@@ -184,6 +210,12 @@ impl Encoder {
 }
 /// One decimal U64 argv argument under Linux x86-64 process-entry ABI.
 pub(crate) fn input_image(proof: &niyam_proof::CheckedInput) -> Result<Vec<u8>> {
+    input_image_inner(proof, false)
+}
+pub(crate) fn optimized_input_image(proof: &niyam_proof::CheckedOptimizedInput) -> Result<Vec<u8>> {
+    input_image_inner(proof.input(), true)
+}
+fn input_image_inner(proof: &niyam_proof::CheckedInput, optimized: bool) -> Result<Vec<u8>> {
     let mut enc = Encoder::default();
     // argc must equal two (program name plus exactly one argument).
     enc.emit(&[0x48, 0x83, 0x3c, 0x24, 2]);
@@ -215,7 +247,11 @@ pub(crate) fn input_image(proof: &niyam_proof::CheckedInput) -> Result<Vec<u8>> 
         enc.emit(&[0x58, 0x48, 0x85, 0xc0]);
         enc.fault_if(0x84);
     }
-    enc.lower(proof.body())?;
+    if optimized {
+        enc.lower_proven_body(proof.body())?;
+    } else {
+        enc.lower(proof.body())?;
+    }
     // Remove the original parameter while preserving the result.
     enc.lower(&Code::DropBelow(1))?;
     enc.finish(Value::U64(0))

@@ -661,3 +661,123 @@ fn input_universal_native_and_replay() {
         }
     }
 }
+
+#[test]
+fn optimized_input_fails_closed_without_lean() {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/input_add.nym");
+    let output = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-input-opt", source, "512"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn optimized_input_eliminates_only_proven_guards() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-opt-test").unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let src = temp.path().join("test.nym");
+    fs::write(&src, "fn main(x: U64) -> U64 { x + 1 }").unwrap();
+    assert!(
+        !call(&["build-input-opt", "test.nym", "512"])
+            .status
+            .success()
+    );
+    assert!(!temp.path().join("target/niyam").exists());
+    for (source, saved, values) in [
+        (
+            include_str!("../../../examples/input_add.nym"),
+            6,
+            vec!["0", "41", "18446744073709551614", "18446744073709551615"],
+        ),
+        (
+            include_str!("../../../examples/input_square.nym"),
+            6,
+            vec!["0", "7", "4294967295", "4294967296"],
+        ),
+        (
+            include_str!("../../../examples/input_affine.nym"),
+            12,
+            vec!["9", "10", "41", "100", "101"],
+        ),
+    ] {
+        fs::write(&src, source).unwrap();
+        let checked = call(&["build-input", "test.nym", "512"]);
+        assert!(
+            checked.status.success(),
+            "{}",
+            String::from_utf8_lossy(&checked.stderr)
+        );
+        let baseline = String::from_utf8(checked.stdout).unwrap();
+        let built = call(&["build-input-opt", "test.nym", "512"]);
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let bundle = String::from_utf8(built.stdout).unwrap();
+        let bundle = bundle.trim();
+        let dir = temp.path().join(bundle);
+        let native = dir.join("program");
+        let guarded = temp.path().join(baseline.trim()).join("program");
+        assert_eq!(
+            fs::metadata(&guarded).unwrap().len() - fs::metadata(&native).unwrap().len(),
+            saved
+        );
+        for args in values.iter().map(|v| vec![*v]).chain([
+            vec![],
+            vec![""],
+            vec!["-1"],
+            vec!["1x"],
+            vec!["1", "2"],
+            vec!["18446744073709551616"],
+        ]) {
+            let a = Command::new(&guarded).args(&args).output().unwrap();
+            let b = Command::new(&native).args(&args).output().unwrap();
+            assert_eq!(
+                (a.status.code(), a.stdout),
+                (b.status.code(), b.stdout),
+                "{args:?}"
+            );
+        }
+        assert!(call(&["verify-input-opt", bundle, "512"]).status.success());
+        assert!(!call(&["verify-input", bundle, "512"]).status.success());
+        if saved == 12 {
+            let certificate = dir.join("optimization.lean");
+            fs::write(&certificate, "tampered").unwrap();
+            assert!(!call(&["verify-input-opt", bundle, "512"]).status.success());
+        } else if source.contains("x + 1") {
+            let manifest = dir.join("manifest.txt");
+            let old = fs::read_to_string(&manifest).unwrap();
+            fs::write(&native, b"#!/bin/sh\necho TAMPERED\n").unwrap();
+            let sum = Command::new("sha256sum").arg(&native).output().unwrap();
+            assert!(sum.status.success());
+            let hash = String::from_utf8(sum.stdout).unwrap();
+            let hash = hash.split_whitespace().next().unwrap();
+            let forged = old
+                .lines()
+                .map(|line| {
+                    if line.starts_with("program=") {
+                        format!("program={hash}\n")
+                    } else {
+                        format!("{line}\n")
+                    }
+                })
+                .collect::<String>();
+            fs::write(&manifest, forged).unwrap();
+            let rejected = call(&["verify-input-opt", bundle, "512"]);
+            assert!(!rejected.status.success());
+            assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_NATIVE_BYTES"));
+        }
+    }
+}

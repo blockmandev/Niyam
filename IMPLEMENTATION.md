@@ -261,3 +261,15 @@ Local evidence (Rust 1.101.0, Lean 4.19.0):
 The profile is only universal at source and stack-body level, not a proof
 of arbitrary native-byte behavior. Independent review and remote CI are
 still required.
+
+
+## M7.5 — proof-driven arithmetic check elimination
+
+The opt-in optimized input profile adds an independent Lean abstract word
+model and four generic axiom-free lemmas, then requires a source-bound
+universal optimized_ok theorem for the exact structured input body.
+Only the body arithmetic carry/borrow branches are removed. The baseline
+guarded path, input parser and precondition checks remain intact. Separate
+versioned manifests and regenerated proof/ELF comparisons reject
+cross-profile substitution. No new dependencies or unsafe Rust.
+See INPUT_OPTIMIZATION.md and BENCHMARKS.md for scope and evidence.

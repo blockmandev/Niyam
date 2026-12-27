@@ -6,7 +6,7 @@ mod binary_size;
 pub use binary_size::check_binary_size;
 mod input;
 mod memory;
-pub use input::{CheckedInput, check_input};
+pub use input::{CheckedInput, CheckedOptimizedInput, check_input, check_optimized_input};
 mod native_bytes;
 pub use native_bytes::check_native_bytes;
 pub mod runtime;
