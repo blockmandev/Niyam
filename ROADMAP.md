@@ -48,6 +48,14 @@ M7.1 adds a structured stack IR with concrete source-result agreement checked by
 
 M7.2 independently decodes actual emitted bytes for a straight-line unsigned calculation subset and checks the concrete result against the source/stack witness. General add/sub/mul arithmetic-agreement lemmas are axiom-free; the output adapter and general branches remain outside the model. See NATIVE_VERIFICATION.md.
 
+M7.3 extends the concrete byte decoder to unsigned comparison, Boolean operations and bounded forward control flow. It validates instruction boundaries and stack-depth consistency across both structural branch paths, while proving the concrete taken-path result. No external input or universal path-value proof yet.
+
+- M7.4: real bounded runtime inputs and universally quantified semantics.
+- M7.5: eliminate runtime checks only under proved obligations.
+- M7.6: verified optimization passes.
+- M7.7: minimal native library and instruction selection.
+- M7.8: reproducible speed/size comparisons against Rust, Rust no_std, C and Zig.
+
 Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
 
 ## Future application target — blockchain and contracts (not scheduled)

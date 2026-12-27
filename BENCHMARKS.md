@@ -112,3 +112,25 @@ zero bytes to these executable files; the external proof bundle grows.
 Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/native-checked-size.sh`.
 [Raw results](benchmarks/native-checked-size-linux-x86_64.tsv).
 The source programs remain closed and the native output adapter is trusted.
+
+
+## M7.3 — verified control flow and Boolean result size
+
+Measured with the same profiles, Rust 1.101.0, Lean 4.19.0, Linux x86-64.
+Both builds were replay-verified and executed; output matched the checked
+source result. All four pairs have identical SHA-256 executable hashes.
+
+| Fixture | Runtime | Native-checked | Extra bytes |
+| --- | ---: | ---: | ---: |
+| Universal add | 302 | 302 | 0 |
+| Straight-line multiplication | 309 | 309 | 0 |
+| Conditional local arithmetic | 352 | 352 | 0 |
+| Short-circuit Boolean (untaken invalid RHS) | 322 | 322 | 0 |
+
+This is zero executable-size overhead of the proof relative to the same
+runtime-profile bytes, not a general performance comparison against other
+languages. Identical executable bytes mean the proof adds no instructions;
+no new timing measurement is claimed. Build and verification do additional
+offline work. Reproduce with
+`NIYAM_LEAN=/path/to/lean bash benchmarks/native-checked-size.sh`.
+[Raw hashes](benchmarks/native-checked-size-linux-x86_64.tsv).

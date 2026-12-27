@@ -1,10 +1,11 @@
-# Experimental M7.2 — independent native calculation-byte validation
+# Experimental M7.3 — independent native calculation and control-flow validation
 
 This slice advances from verifying a stack IR result to verifying the
 actual encoded calculation prefix of a Linux x86-64 ELF. It is opt-in:
 `build-runtime`, `build-tiny` and the existing source/ownership profiles
-remain unchanged. Native branches and the output adapter remain outside
-this first model; full machine-code equivalence is NOT claimed.
+remain unchanged. M7.3 extends the M7.2 arithmetic decoder to bounded
+forward control flow. The output adapter is still outside the model; full
+machine-code equivalence is NOT claimed.
 
 ## Usage
 
@@ -38,31 +39,66 @@ not modeled.
 The decoder recognizes actual instruction bytes in the complete image:
 positive sign-extended immediate pushes, movabs, register push/pop,
 RSP-relative stack loads, aligned stack drops, add/sub/mul, test, xor,
-div, remainder move and forward conditional fault guards. The guard's
+div, remainder move, unsigned comparisons (CMP/SETcc/MOVZX groups), Boolean
+negation, TEST RAX, forward JZ and JMP, and conditional fault guards. The guard's
 encoded displacement must point to the final exact exit-2 stub, and the
 successful model path must not take it. Unsupported opcodes, out-of-range
 stack access, uninitialized register/flag use, decoding across the end
-of the calculation, bad division or a taken fault branch reject. General
-conditional/Boolean code or a Bool result is rejected by the separate
-profile's scope check. Helpers are inlined, not CALL/RET.
+of the calculation, bad division or a taken fault branch reject. Forward
+conditional and Boolean code (including Boolean results encoded as 0/1)
+is now supported within the bounded closed-source fragment. Helpers are
+inlined, not CALL/RET.
 
-Ten named model theorems report no axioms: three no-wrap/borrow theorems,
+Twelve named model theorems report no axioms: three no-wrap/borrow theorems,
 three carry/borrow theorems, three general arithmetic agreement theorems
-for add/sub/mul against the Core checked numeric semantics, and one
-determinism theorem. Division/remainder are checked by concrete execution,
+for add/sub/mul against the Core checked numeric semantics, one
+determinism theorem, a Boolean negation lemma and a depth-join consistency
+lemma. Division/remainder are checked by concrete execution,
 not a general source-to-native refinement theorem.
 
 The generated native.lean certificate includes the source and runtime
 theorems and literal bytes of the emitted executable. A new native_ok
 theorem checks independent decoding from offset 176 up to the exact
 calculation boundary, with successful singleton stack result agreeing with
-the numeric source witness. All required named axiom reports are checked
+the numeric or Boolean source witness. All required named axiom reports are checked
 by the pinned Lean process. The separate size proof remains mandatory.
 The calculation boundary is recorded in the manifest. Verification
 reads the actual bounded image, repeats source and stack checking,
 regenerates the expected image and boundary, compares bytes exactly,
 replays the native and size certificates, and compares the manifest.
 No new runtime dependency or proof-checking code travels with the executable.
+
+## Forward control-flow structural certificate (M7.3)
+
+The checker runs two independent passes over the supplied bytes:
+1. Scan every instruction in the calculation prefix, including untaken
+   arms, with a 128-instruction-group limit. Every forward ordinary jump
+   must land at a decoded instruction-group boundary or the exact
+   calculation end. No branch into an immediate or the middle of a
+   comparison group is allowed. Arithmetic fault guards may point to
+   the exact fault stub only; the stub is matched separately.
+2. Propagate stack depths from entry depth zero along both normal
+   successors of each conditional branch, with strictly forward edges.
+   Each instruction must have a reachable incoming depth in this
+   structural graph, each load/pop/drop must fit, and joins must agree.
+   The sole normal exit must have depth one.
+
+The native_ok equality reduces both the structural certificate and the
+concrete interpreter inside the Lean kernel. The interpreter follows the
+actual flags of the closed program and checks its result; it does not
+prove arithmetic safety or initialized registers for all hypothetical
+untaken branches. Short-circuiting can legitimately skip a division by
+zero. Structural graph validation is not a universal source-to-native
+refinement theorem. The 512-byte image bound is unchanged.
+
+The separate NativeControlFlowTests.lean kernel-reduced fixtures prove
+that the valid structural graph passes and four untaken-arm mutations
+fail, including one whose concrete taken-path interpreter still yields
+42. CI checks these fixtures independently of the Rust encoder.
+
+Native bundle manifests are now v2; rebuild old v1 native-checked bundles
+because the embedded model and proof have changed. This is distinct from
+the Rust-backed v3 bundle format.
 
 ## What is not yet proved
 
@@ -81,10 +117,10 @@ The decoder tests deliberately mutate an arithmetic opcode, immediate,
 guard displacement, unknown opcode and fault stub; Lean must reject each.
 An adapter-only mutation can still satisfy native_ok, precisely because
 that region is excluded; CLI verification must reject it. Tests do not
-substitute for proof. No external inputs, general native control flow,
-native calls or actual allocator verification yet.
+substitute for proof. No external inputs, backward jumps, native calls or actual allocator
+verification yet.
 
-Next: model conditional jumps and their target/stack invariants, then the
-return/output adapter, general instruction preservation, and universally
-bounded runtime inputs. Do not advertise a fully verified native compiler
+Next: universally bounded runtime inputs (M7.4), proof-driven runtime
+check elimination (M7.5), and verified optimization (M7.6). The output
+adapter and general instruction preservation remain separate proof tasks. Do not advertise a fully verified native compiler
 before proving those links.

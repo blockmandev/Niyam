@@ -1,7 +1,6 @@
 //! Concrete validation of executable bytes against an independent Lean decoder.
 //! The calculation region is modeled, not ELF loading or the output adapter.
 use super::{AXIOM_REPORT, CheckedProof, check_reports, env, err, runtime::check_runtime};
-use niyam_eval::Value;
 use niyam_syntax::Diagnostic;
 
 const MODEL: &str = include_str!("../../../proofs/Native.lean");
@@ -16,12 +15,6 @@ pub fn check_native_bytes(
     bytes: &[u8],
     stop: usize,
 ) -> Result<String, Diagnostic> {
-    if !matches!(proof.value(), Value::U64(_)) {
-        return Err(err(
-            "E_NATIVE_SCOPE",
-            "native-byte profile requires a U64 main result",
-        ));
-    }
     let fault = bytes
         .len()
         .checked_sub(12)
@@ -40,18 +33,16 @@ pub fn check_native_bytes(
 {MODEL}
 namespace NiyamGenerated
 set_option maxRecDepth 4096
-set_option maxHeartbeats 2000000
+set_option maxHeartbeats 4000000
 def nativeBytes : List Nat := [{list}]
 def nativeStop : Nat := {stop}
 def nativeFault : Nat := {fault}
-def nativeWitness : Option Nat := match witness with
-  | .num n => some n.val
-  | .boolean _ => none
+def nativeWitness : Nat := match witness with
+  | .num n => n.val
+  | .boolean b => NiyamNative.boolWord b
 theorem native_ok :
-    NiyamNative.check nativeBytes nativeStop nativeFault =
-      nativeWitness.map (fun n => [n]) ∧
-    (nativeWitness.isSome = true) := by
-  exact ⟨rfl, rfl⟩
+    NiyamNative.check nativeBytes nativeStop nativeFault = some [nativeWitness] := by
+  rfl
 #print axioms native_ok
 end NiyamGenerated
 "#
@@ -64,6 +55,8 @@ end NiyamGenerated
             AXIOM_REPORT,
             RUNTIME_REPORT,
             NATIVE_REPORT,
+            "'NiyamNative.join_existing' does not depend on any axioms",
+            "'NiyamNative.bool_not' does not depend on any axioms",
             "'NiyamNative.add_agrees' does not depend on any axioms",
             "'NiyamNative.sub_agrees' does not depend on any axioms",
             "'NiyamNative.mul_agrees' does not depend on any axioms",

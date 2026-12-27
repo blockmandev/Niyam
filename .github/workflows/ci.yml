@@ -45,7 +45,7 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/Memory.lean
           cat proofs/Core.lean proofs/Runtime.lean > "$RUNNER_TEMP/RuntimeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/RuntimeModel.lean"
-          cat proofs/Core.lean proofs/Runtime.lean proofs/Native.lean > "$RUNNER_TEMP/NativeModel.lean"
+          cat proofs/Core.lean proofs/Runtime.lean proofs/Native.lean proofs/NativeControlFlowTests.lean > "$RUNNER_TEMP/NativeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/NativeModel.lean"
       - name: Install pinned Rust for integrated proof checks
         run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt

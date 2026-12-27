@@ -194,3 +194,37 @@ Regression: replace the executable with an executable shell script and
 recompute its manifest hash. Verification must fail with E_NATIVE_BYTES,
 without printing PASS or executing the script. Independently built
 executables must be identical on the supported test host.
+
+## M7.3 — bounded native control-flow verification
+
+The native-checked profile now accepts closed U64/Bool computations with
+unsigned comparisons, Boolean negation, short-circuiting and nested
+forward conditional jumps. The independent Lean model scans every
+instruction group in the calculation region then propagates incoming stack
+depths across the structural forward graph. Unknown instructions, invalid
+targets, invalid stack accesses and inconsistent joins reject. Concrete
+execution still checks the chosen path, flags, arithmetic guards and the
+source/IR witness. The exact 512-byte image cap and 128-instruction-group
+fuel remain enforced. No new unsafe Rust or third-party dependency.
+
+Evidence on Rust 1.101.0 / Lean 4.19.0:
+- cargo fmt --all -- --check; cargo clippy --workspace --all-targets --locked
+  -- -D warnings; 22 standard tests: passed.
+- The concatenated Core, Runtime, Native and NativeControlFlowTests models
+  checked: all 12 named native-model theorems have no axioms, and six
+  additional concrete structural fixtures reduce in the kernel.
+- The two independent native decoder regression tests passed, including
+  four malformed control-flow cases. The old Rust bundle forgery
+  regression and runtime and tiny profile tests pass. The native-checked
+  CLI regression passed 13 positive fixtures, two faulting source cases,
+  budget rejection and altered image/proof rejection.
+- native-checked-size.sh built, replayed and executed all four benchmark
+  pairs: 302, 309, 352 and 322 bytes respectively; corresponding runtime
+  and native-checked ELF hashes are identical. Zero extra executable
+  bytes, not a new general speed benchmark.
+
+Native-checked bundle format v2 requires rebuilding v1 artifacts.
+No claim is made about arbitrary runtime inputs, backward branches,
+hypothetical untaken-path arithmetic/register validity, real stack
+mapping, ELF loading, output adapter, native calls or generic source
+lowering/refinement. Independent human review remains open.
