@@ -10,6 +10,17 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI4 — cache-aware five-trit research (standalone benchmark)
+
+Packed register lookup and one/two/four-row variants retain 19.97% less
+raw weight storage than two-bit packing at the largest test shape.
+In the CPU-pinned run, 105 exact-output comparisons passed. Best AI4
+was 1.28× faster than two-bit AVX2 at 4,096 × 4,096 and 1.17× at
+8,192 × 8,192 (37.560 ms vs 44.058 ms); the earlier unpinned run did
+not show the same largest-shape advantage. Nine generic arithmetic
+theorems and one axiom-free finite check passed. No new production
+backend or external BitNet comparison. See [AI4 research](AI_BLOCKED.md).
+
 ## AI3 — five-trit SIMD research (standalone benchmark)
 
 The experimental AVX-512 VBMI/VNNI register lookup uses the reflection
