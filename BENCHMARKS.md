@@ -447,3 +447,66 @@ address-space-limited mmap and exit 4 on seccomp-injected munmap errno,
 with zero stdout bytes on both. No latency or cross-language heap comparison
 was measured. See the raw heap-machine-size-linux-x86_64.tsv and
 heap-failure-linux-x86_64.tsv in benchmarks/ and reproduction in HEAP_MACHINE.md.
+
+## E1 — host execution graph and bounded stream prototype
+
+Linux x86-64, AMD EPYC 9V74, 9 visible CPUs, Rust 1.101.0;
+medians of three launch-to-exit observations per combination, no
+allocator environment tuning. This is the Rust-hosted CLI prototype
+(not the freestanding native Niyam ELF). Its whole release CLI file
+was 1,461,680 bytes; no new native ELF size is claimed.
+
+Full scan: every root in 1..N is squared and tested against U64_MAX,
+which has no match in this positive admitted interval. All 36 full
+scans verified candidate count N and output none. No constant-output
+or symbolic substitution on this workload.
+
+| Candidate count | 1 worker, ms | 4 workers, ms | 8 workers, ms |
+| --- | ---: | ---: | ---: |
+| 1 million | 6.029 | 5.084 | 7.508 |
+| 10 million | 35.318 | 23.360 | 17.531 |
+| 100 million | 347.844 | 233.082 | 117.767 |
+| 1 billion | 2,770.307 | 1,075.911 | 683.548 |
+
+For one billion tests the observed 8-worker median was 4.05x faster
+than the one-worker median. These are host-specific results, not a
+comparison against Rayon or other languages.
+
+Separate 5 ms /proc status sampling, three repetitions per cell:
+observed high-water RSS min–max across runs (KiB).
+
+| Items | 1 worker | 4 workers | 8 workers |
+| --- | ---: | ---: | ---: |
+| 10 million | 1,304–1,380 | 1,560–1,620 | 1,652–1,684 |
+| 100 million | 1,356–1,380 | 1,604–1,680 | 1,624–1,672 |
+| 1 billion | 1,352–1,480 | 1,600–1,656 | 1,620–1,680 |
+
+Observed maximum virtual size at each worker count across these scans:
+3,916 KiB (1 worker), 267,148 KiB (4 workers), 530,380 KiB (8 workers).
+This is address-space reservation, not RSS. The host thread/allocator
+implementation has significant virtual-memory overhead; this is a
+target for E3/E4, not a claim of zero extra memory. Sampling can miss
+short peaks, and the wait4 data in the wall-time run includes process
+launch overhead. Neither is a proof of total memory usage.
+
+The 9999 first-match fixture returned 11,108,889 in all 12 launches;
+the sequential scan tested 3,333 roots and the symbolic route checked
+one candidate. The symbolic route did not beat the median one-worker
+launch time (1.931 ms vs 1.730 ms); startup noise and small early-match
+work dominate. Its benefit here is eliminated candidate work, not a
+measured time advantage. Concurrent candidate counts can vary but the
+minimum result cannot under the intended model.
+
+Kahn sequential weighted chain (all output rows checked): 1,000 nodes
+median 3.285 ms; 10,000 nodes 11.056 ms; 100,000 nodes 86.908 ms.
+This is O(V+E) graph storage, not O(P) streaming state.
+
+57 timed launches and 27 sampled-memory launches passed, with raw data
+in benchmarks/execution-graph-linux-x86_64.tsv and
+benchmarks/execution-memory-linux-x86_64.tsv. Reproduce:
+
+```sh
+cargo build --release --locked -p niyam-cli
+python3 benchmarks/execution-graph.py target/release/niyam
+python3 benchmarks/execution-memory.py target/release/niyam
+```

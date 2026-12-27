@@ -74,6 +74,21 @@ Define lower IR and target machine semantics. Prove transformations or translati
 
 - M8.7: experimental bounded runtime-sized native mapping (one lease, one initialized last-word read/write), independent exact ABI-block decoder, axiom-free abstract syscall outcomes, explicit failure exits and byte regeneration. See HEAP_MACHINE.md. Multiple mappings, arbitrary indexing, branching cleanup and full ISA/kernel correspondence remain open.
 
+## E — verified execution and scalability (parallel track)
+
+E1: host Kahn DAG planner and checked sequential evaluation; independent
+rank replay; deterministic bounded-memory parallel range search and a
+specific mathematical rewrite, with Lean model and billion-item measured
+scans. See EXECUTION_GRAPH.md. Experimental, not strict native proof emission.
+
+E2: typed compiler DAG, dependency/ownership/effect certificate.
+E3: native bounded iteration and proof-driven fusion.
+E4: native verified parallel DAG scheduler, worker memory and synchronization.
+E5: proof-producing algebraic optimization, SIMD and deterministic reductions.
+E6: bounded streams, backpressure, native networking, distributed execution
+and application-scale comparisons. No mandatory external scheduler/runtime.
+Preserve the M8.8/M8.9 ownership and M9 application milestones.
+
 ## Future application target — blockchain and contracts (not scheduled)
 
 After core, ownership and effects milestones, investigate a restricted deterministic execution profile/VM. Specify canonical transaction encoding, state transitions, fixed-width precision, linear asset ownership, deterministic gas and storage accounting, explicit ordered environment events, and contract deployment/upgrade semantics. All validators must use the same versioned state-transition rules. Foreign code and host calls must not introduce nondeterminism or uncontrolled authority. Verify financial invariants against stated specifications; protocol consensus, crypto, network availability and economic security need separate models and review. No blockchain or token implementation is part of M1.

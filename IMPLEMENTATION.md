@@ -378,3 +378,13 @@ decoding binds exact emitted bytes to the abstract lease model and proves
 size, initialized last-word access and success/failure outcomes. The
 whole executable is regenerated during verification. No new Cargo
 dependencies; Linux and ISA conformance remain trusted. See HEAP_MACHINE.md.
+
+## E1 — execution graph and bounded streaming host prototype
+
+The separate dag-run and stream-square commands provide Kahn rank plan
+replay and sequential weighted-node computation, fixed partition workers,
+deterministic least-witness selection, and an exact divisor-9999 symbolic
+shortcut. They use Rust std/OS threads today, do not emit native proof
+bundles, and are explicitly marked host prototypes. The Lean model's
+restricted propext policy is separate from strict profiles. See
+EXECUTION_GRAPH.md for algorithms, constraints, and trust boundaries.

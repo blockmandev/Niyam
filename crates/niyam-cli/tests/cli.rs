@@ -1840,3 +1840,39 @@ fn heap_machine_native_and_tamper() {
             .success()
     );
 }
+
+#[test]
+fn execution_graph_and_stream_commands() {
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/execution_diamond.nydag"
+    );
+    let graph = invoke(&["dag-run", example]);
+    assert!(graph.status.success());
+    assert_eq!(graph.stdout, b"0\t0\t2\n1\t1\t5\n2\t1\t7\n3\t2\t23\n");
+    for mode in ["1", "8", "symbolic", "auto"] {
+        let output = invoke(&["stream-square", "1", "1000000000", "9999", mode]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, b"11108889\n");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("not native proof-certified"));
+    }
+    for args in [
+        ["stream-square", "1", "100", "3", "symbolic"],
+        ["stream-square", "1", "100", "0", "4"],
+        ["stream-square", "1", "4294967296", "3", "4"],
+    ] {
+        let out = invoke(&args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}

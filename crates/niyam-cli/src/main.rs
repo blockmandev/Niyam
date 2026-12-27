@@ -1,4 +1,5 @@
 mod compact;
+mod execution_graph;
 mod input;
 mod input_loop;
 mod native;
@@ -11,6 +12,60 @@ use std::{env, path::Path, process::ExitCode};
 
 fn execute() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|cmd| cmd == "dag-run") {
+        if args.len() != 2 {
+            return Err("E_USAGE: niyam dag-run <file.nydag>".into());
+        }
+        let source = native::read_source(Path::new(&args[1]), 8 * 1024 * 1024)?;
+        let graph = execution_graph::Graph::parse(&source)?;
+        let plan = graph.execute()?;
+        eprintln!(
+            "CHECKED: host DAG permutation and dependency replay; {} nodes, {} edges; not native proof-certified",
+            plan.order.len(),
+            graph.edge_count()
+        );
+        for id in plan.order {
+            println!("{id}\t{}\t{}", plan.levels[id], plan.values[id]);
+        }
+        return Ok(());
+    }
+    if args.first().is_some_and(|cmd| cmd == "stream-square") {
+        if args.len() != 5 {
+            return Err(
+                "E_USAGE: niyam stream-square <lo> <hi> <divisor> <workers|symbolic|auto>".into(),
+            );
+        }
+        let number = |i: usize| -> Result<u64, Box<dyn std::error::Error>> {
+            Ok(args[i].to_str().ok_or("E_STREAM: invalid UTF-8")?.parse()?)
+        };
+        let (lo, hi, divisor) = (number(1)?, number(2)?, number(3)?);
+        let result = if args[4] == "symbolic" {
+            if divisor != 9999 {
+                return Err("E_STREAM: symbolic currently supports divisor 9999 only".into());
+            }
+            execution_graph::symbolic_square_9999(lo, hi)?
+        } else if args[4] == "auto" {
+            if divisor == 9999 {
+                execution_graph::symbolic_square_9999(lo, hi)?
+            } else {
+                let workers = std::thread::available_parallelism()
+                    .map_or(1, std::num::NonZeroUsize::get)
+                    .min(64);
+                execution_graph::stream_square(lo, hi, divisor, workers)?
+            }
+        } else {
+            execution_graph::stream_square(lo, hi, divisor, usize::try_from(number(4)?)?)?
+        };
+        eprintln!(
+            "HOST PROTOTYPE: workers={} tested={}; not native proof-certified",
+            result.workers, result.tested
+        );
+        match result.root {
+            Some(n) => println!("{}", n * n),
+            None => println!("none"),
+        }
+        return Ok(());
+    }
     if args
         .first()
         .is_some_and(|cmd| cmd == "build-heap-machine" || cmd == "verify-heap-machine")
@@ -347,7 +402,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.len() != 2 {
-        return Err("E_USAGE: niyam build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
+        return Err("E_USAGE: niyam dag-run <file.nydag> | stream-square <lo> <hi> <divisor> <workers|symbolic|auto> | build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
     }
     let path = Path::new(&args[1]);
     if args[0] == "verify" {

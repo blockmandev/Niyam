@@ -52,6 +52,12 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/StackMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/FrameMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/HeapMachine.lean
+          set -o pipefail
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/ExecutionGraph.lean | tee "$RUNNER_TEMP/execution-graph-axioms.txt"
+          # Experimental model permits standard propext only, never sorryAx,
+          # Classical.choice, Quot.sound, native_decide or project axioms.
+          if grep 'depends on axioms:' "$RUNNER_TEMP/execution-graph-axioms.txt" | grep -v 'depends on axioms: \[propext\]$'; then exit 1; fi
+          test "$(grep -c 'NiyamExecutionGraph.*axioms' "$RUNNER_TEMP/execution-graph-axioms.txt")" -eq 26
           cat proofs/Core.lean proofs/Runtime.lean > "$RUNNER_TEMP/RuntimeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/RuntimeModel.lean"
           cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean > "$RUNNER_TEMP/InputModel.lean"
