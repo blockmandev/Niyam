@@ -2,6 +2,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #[path = "ternary-parallel.rs"]
 mod parallel;
+#[path = "ternary-session.rs"]
+mod session;
 #[allow(dead_code)]
 #[path = "pack5-simd.rs"]
 mod simd;
@@ -288,6 +290,49 @@ fn main() {
             args[5] == "cluster",
             Path::new(&args[6]),
         );
+        return;
+    }
+    if let Some(kind) = mode.strip_prefix("stream-") {
+        let tokens: usize = args[4].parse().unwrap();
+        assert!((1..=128).contains(&tokens));
+        let workers = if args[5] == "auto" {
+            8
+        } else {
+            args[5].parse().unwrap()
+        };
+        let cap = args.get(6).map_or(0, |s| s.parse().unwrap());
+        let max =
+            tokens * cols + rows * (cols.div_ceil(64) * 16 + cols.div_ceil(5).div_ceil(64) * 72);
+        let mut buf = Vec::new();
+        io::stdin()
+            .lock()
+            .take((max + 1) as u64)
+            .read_to_end(&mut buf)
+            .unwrap();
+        if buf.len() < tokens * cols || buf.len() > max {
+            eprintln!("E_STREAM: invalid input length");
+            std::process::exit(1);
+        }
+        let mut out = io::BufWriter::new(io::stdout().lock());
+        session::cli(kind, buf, rows, cols, tokens, workers, cap, |ys| {
+            for &v in ys {
+                out.write_all(&v.to_le_bytes())
+                    .map_err(|_| "output write failed")?;
+            }
+            Ok(())
+        })
+        .unwrap_or_else(|e| {
+            eprintln!("E_STREAM: {e}");
+            std::process::exit(1)
+        });
+        out.flush().unwrap();
+        if let Ok(status) = fs::read_to_string("/proc/self/status") {
+            if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
+                if let Some(kib) = line.split_whitespace().nth(1) {
+                    eprintln!("peak_rss_kib={kib}");
+                }
+            }
+        }
         return;
     }
     assert!(
