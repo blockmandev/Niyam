@@ -87,3 +87,11 @@ abstract outer termination and decoded-loop-core termination. Generated
 program_ok, exact_decode and native_core_ok bind the source and actual core
 byte list. Template interpretation as real x86 semantics, region boundaries,
 source bridge and platform adapters remain trusted. See WHILE_LOOP.md.
+
+WhileMachine.lean, concatenated after WhileLoop.lean, adds 13 generic
+axiom-free theorems for step composition, register/flag semantics, actual
+branch paths and inner countdown, termination/result correspondence and
+RSP preservation. Generated exact_machine_decode and machine_program_ok
+bind the actual byte list to the instruction-map proof. The hand-written
+subset semantics, region boundaries, source bridge and platform adapters
+are still trusted. See WHILE_MACHINE.md.

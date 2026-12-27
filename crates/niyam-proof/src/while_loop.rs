@@ -3,6 +3,7 @@ use super::{AXIOM_REPORT, check_reports, check_text, env, err};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/WhileLoop.lean");
+const MACHINE: &str = include_str!("../../../proofs/WhileMachine.lean");
 const DECIDE: &str = "(of_decide_eq_true rfl)";
 const MAX_WORK: u64 = 10_000_000;
 
@@ -28,7 +29,7 @@ impl CheckedWhile {
     }
     /// Bind actual emitted loop-core bytes to the decoded checked plan.
     /// The source/ELF boundary and native adapter remain trusted.
-    pub fn certify_core(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
+    fn core_text(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() > 64 {
             return Err(scope());
         }
@@ -57,6 +58,10 @@ end NiyamGenerated
             self.text,
             b - 1
         );
+        Ok(text)
+    }
+    pub fn certify_core(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
+        let text = self.core_text(bytes)?;
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         check_reports(
             &text,
@@ -65,6 +70,47 @@ end NiyamGenerated
                 AXIOM_REPORT,
                 "'NiyamGenerated.exact_decode' does not depend on any axioms",
                 "'NiyamGenerated.native_core_ok' does not depend on any axioms",
+            ],
+        )?;
+        Ok(text)
+    }
+    /// Stronger M8.4 certificate: independent instruction decoding and
+    /// finite instruction-step correspondence. The existing M8.3 profile
+    /// retains its original certificate and manifest for compatibility.
+    pub fn certify_machine(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
+        let core = self.core_text(bytes)?;
+        let k = self.stride;
+        let b = self.batch - 1;
+        let limit = self.limit;
+        let text = format!(
+            r#"{core}
+{MACHINE}
+namespace NiyamGenerated
+open NiyamWhileLoop NiyamWhileMachine
+theorem exact_machine_decode : decodeAll coreBytes.length 0 coreBytes = some (code {k} {b}) := rfl
+theorem machine_program_ok (n : Nat) (hn : n ≤ {limit}) (r : Reg) (ha : r.a=n) :
+    ∃ p c out, decodeAll coreBytes.length 0 coreBytes = some p ∧
+      run {k} ({b}+1) n n = some (0,c) ∧
+      Reach p ⟨0,r⟩ ⟨haltPC (nested {b}),out⟩ ∧
+      out.a = c ∧ out.sp = r.sp ∧ c ≤ n ∧
+      stepMachine p ⟨haltPC (nested {b}),out⟩ = none := by
+  exact bytes_machine_ok coreBytes {k} {b} n r exact_machine_decode {DECIDE}
+    {DECIDE} {DECIDE} (Nat.lt_of_le_of_lt hn {DECIDE}) ha
+#print axioms exact_machine_decode
+#print axioms machine_program_ok
+end NiyamGenerated
+"#
+        );
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        check_reports(
+            &text,
+            &lean,
+            &[
+                AXIOM_REPORT,
+                "'NiyamGenerated.exact_decode' does not depend on any axioms",
+                "'NiyamGenerated.native_core_ok' does not depend on any axioms",
+                "'NiyamGenerated.exact_machine_decode' does not depend on any axioms",
+                "'NiyamGenerated.machine_program_ok' does not depend on any axioms",
             ],
         )?;
         Ok(text)
@@ -258,5 +304,32 @@ mod tests {
         let bad = p.text.replace("some (0,c)", "some (1,c)");
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         assert!(check_text(&bad, &lean).is_err());
+    }
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn machine_program_and_forged_instruction_witness() {
+        let proof = check_while(GOOD).unwrap();
+        let core = [
+            69, 49, 201, 72, 133, 192, 116, 23, 73, 255, 193, 72, 61, 3, 0, 0, 0, 114, 8, 72, 45,
+            3, 0, 0, 0, 235, 2, 49, 192, 235, 228, 76, 137, 200,
+        ];
+        let certified = proof.certify_machine(&core).unwrap();
+        let forged = certified.replace("= some (code 3 0) := rfl", "= some (code 4 0) := rfl");
+        assert_ne!(forged, certified);
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        assert!(
+            check_reports(
+                &forged,
+                &lean,
+                &[
+                    AXIOM_REPORT,
+                    "'NiyamGenerated.machine_program_ok' does not depend on any axioms"
+                ]
+            )
+            .is_err()
+        );
+        let mut changed = core;
+        changed[30] ^= 1;
+        assert!(proof.certify_machine(&changed).is_err());
     }
 }

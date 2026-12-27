@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.3 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent exact loop-core template decoding. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.4 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.3
+## Verified implementation results — M8.4
 
-Local M8.3 candidate: **36/36 standard Rust tests passed**, both new explicit termination and native tamper-rejection tests passed. Eight named generic while-loop theorems are axiom-free, as are the generated source and decoded-core theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
+Local M8.4 candidate: **36/36 standard Rust tests passed**, both new explicit instruction-model proof and native tamper-rejection tests passed. Thirteen new generic machine-model theorems are axiom-free, as are the generated instruction decoding and correspondence theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
 
-### Completed CI baseline — M8.2
+### Completed CI baseline — M8.3
 
-Latest completed [GitHub Actions verification (PR #17, M8.2)](https://github.com/blockmandev/Niyam/actions/runs/52043883126), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #18, M8.3)](https://github.com/blockmandev/Niyam/actions/runs/52044691708), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 34/34 passed |
-| Explicit integration and proof test functions | 26/26 passed |
-| **Total test functions** | **60/60 passed** |
-| M8.2 named abstract pair-loop theorems | 10, no axioms |
+| Standard Rust test functions | 36/36 passed |
+| Explicit integration and proof test functions | 28/28 passed |
+| **Total test functions** | **64/64 passed** |
+| M8.3 named abstract while-loop theorems | 8, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -43,6 +43,8 @@ Latest completed [GitHub Actions verification (PR #17, M8.2)](https://github.com
 | M8.2 simultaneous swap | 360 bytes |
 | M8.3 ranked while | 359 bytes |
 | M8.3 nested countdown | 370 bytes |
+| M8.4 instruction-verified ranked while | 359 bytes (identical) |
+| M8.4 instruction-verified nested countdown | 370 bytes (identical) |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -102,7 +104,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
-| M8 — Developer-defined verified control flow | M8.3 ranked while and nested countdown |
+| M8 — Developer-defined verified control flow | M8.4 decoded instruction-model loop correspondence |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -407,6 +409,30 @@ See [ranked while profile](WHILE_LOOP.md) and [measured sizes](BENCHMARKS.md#m83
 General ranking measures, arbitrary loop bodies and deeper nesting
 remain open.
 
+## M8.4 — decoded native loop instruction semantics
+
+The stronger opt-in `build-while-machine` / `verify-while-machine`
+profile independently decodes each actual loop-core instruction,
+including signed branch targets, register operands, immediate values
+and instruction offsets. Lean proves a finite sequence of individual
+modeled machine steps gives the same returned iteration count as the
+abstract program, avoids modeled arithmetic faults, and preserves RSP.
+The core uses no memory operands or stack instructions. This is a
+hand-written x86 subset model, not a full ISA conformance proof; the
+source/region bridge, CPU conformance and I/O wrappers remain trusted.
+
+Both executables are **byte-identical to M8.3**: 359 bytes and 370 bytes.
+The stronger certificates are external; no new runtime code or
+dependencies are added.
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-while-machine examples/while_loop_nested.nym 512
+# Verify the printed bundle path:
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-while-machine target/niyam/while-machine-build-... 512
+```
+
+See [instruction model](WHILE_MACHINE.md) and [measured zero growth](BENCHMARKS.md#m84--instruction-model-verification-zero-executable-growth).
+
 ## Design principles
 
 - **Defined behavior:** a pure computation has a unique specified result for every permitted input; total functions additionally prove termination. Effects are explicit.
@@ -463,6 +489,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Benchmark methodology](BENCHMARKS.md)
 - [Two-state conservation loops](PAIR_LOOP.md)
 - [Ranked while and nested countdown](WHILE_LOOP.md)
+- [Instruction-level loop-core correspondence](WHILE_MACHINE.md)
 
 ## Influences, not dependencies or endorsements
 

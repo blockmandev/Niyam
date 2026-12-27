@@ -105,3 +105,10 @@ while_verified expression with natural state ranking and optional
 while_countdown transition. The source grammar, checked semantics,
 limits and trust boundary are specified in [WHILE_LOOP.md](WHILE_LOOP.md).
 General while statements and arbitrary termination measures remain open.
+
+## Experimental M8.4 proof profile (not v0.1 core)
+
+The build-while-machine / verify-while-machine commands accept exactly
+the M8.3 source grammar, and construct an additional decoded instruction
+model correspondence theorem. No source syntax or runtime semantics
+change. See [WHILE_MACHINE.md](WHILE_MACHINE.md) for the trust boundary.

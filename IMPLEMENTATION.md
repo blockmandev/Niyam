@@ -341,3 +341,12 @@ optional inner countdown, and returns the actual outer iteration count.
 An independent Lean loop-core byte decoder checks register/immediate and
 branch encodings and binds them to the source plan. Full native semantics,
 source bridge and platform adapters remain trusted. See WHILE_LOOP.md.
+
+## M8.4 — decoded instruction-level loop correspondence
+
+The separate while-machine profile independently decodes actual core
+bytes into instruction offsets, lengths, operands and branch targets.
+Lean proves a finite sequence of deterministic checked register/flag
+steps agrees with the abstract iteration count and preserves RSP. The
+source bridge, core region, hardware conformance and I/O remain trusted.
+Prior while certificates and ELF bytes are unchanged. See WHILE_MACHINE.md.
