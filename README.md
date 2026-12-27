@@ -10,6 +10,19 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI9 — functional synthetic ternary transformer block (research)
+
+Four-head causal attention, RoPE, RMSNorm, fused pack5 projections,
+SwiGLU, append-only bounded KV cache and reusable inference buffers.
+On 40 synthetic launches, 3,040 hidden-state vectors matched the
+unpacked-prefix (small shapes) or packed-scalar oracle (large shapes),
+with zero observed absolute error. At dimension 1,024 and context 128,
+single-core packed SIMD took 81.358 ms versus 1,232.670 ms scalar
+(15.15× execution speedup), with 2,099,200 weight bytes and 1 MiB
+KV payload. Four block tests and seven abstract cache/prefix theorems
+passed (five axiom-free, two propext-only). No trained model, full-model
+token/s or external BitNet comparison. See [AI9 research](AI_TRANSFORMER.md).
+
 ## AI8 — reusable ternary sessions (standalone benchmark)
 
 Reuse validated immutable weights and scoped workers across changing
