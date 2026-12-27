@@ -1068,3 +1068,78 @@ fn compact_input_nested_register_spill() {
         assert_eq!(got.stdout, format!("{}\n", (x + 1) * (x + 2)).as_bytes());
     }
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn bounded_loop_execution_and_forged_manifest() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-loop-test").unwrap();
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/input_loop.nym");
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let built = cli(&["build-input-loop", source, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let relative = String::from_utf8(built.stdout).unwrap();
+    let bundle = relative.trim();
+    assert!(cli(&["verify-input-loop", bundle, "512"]).status.success());
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    for n in [0, 1, 2, 7, 8, 100, 10000, 10_000_000] {
+        let mut x = 7u64;
+        for _ in 0..n {
+            x = if x < 50000 { x + 7919 } else { x - 40009 };
+        }
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{x}\n").as_bytes());
+    }
+    for arg in [
+        "",
+        "-1",
+        "10000001",
+        "18446744073709551616",
+        "x",
+        "000000000000000000000",
+    ] {
+        let out = Command::new(&exe).arg(arg).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    assert!(!cli(&["verify-input-loop", bundle, "1"]).status.success());
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let replacement = b"#!/bin/sh\necho TAMPERED\n";
+    std::fs::write(&exe, replacement).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|line| {
+            if line.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let reject = cli(&["verify-input-loop", bundle, "512"]);
+    assert!(!reject.status.success());
+    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(cli(&["verify-input-loop", bundle, "512"]).status.success());
+    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
+    assert!(!cli(&["verify-input-loop", bundle, "512"]).status.success());
+}

@@ -2,7 +2,7 @@
 //! argv/U64/decimal stdout/exit routines. The plan is Lean checked; actual
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
-use niyam_proof::{CheckedCompactInput, CompactPlan, runtime::Code};
+use niyam_proof::{CheckedCompactInput, CheckedLoop, CompactPlan, LoopPlan, runtime::Code};
 use niyam_syntax::Op;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -242,6 +242,46 @@ fn has_input(p: &CompactPlan) -> bool {
 pub(crate) fn image(proof: &CheckedCompactInput) -> Result<Vec<u8>> {
     image_plan(proof.input().guards(), proof.plan())
 }
+/// Emit the actual bounded recurrence with a backwards branch. The Lean
+/// theorem describes the abstract word plan, not these machine opcodes.
+pub(crate) fn loop_image(proof: &CheckedLoop) -> Result<Vec<u8>> {
+    loop_plan_image(proof.plan())
+}
+fn loop_plan_image(p: LoopPlan) -> Result<Vec<u8>> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(p.limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    m.emit(&[0x49, 0x89, 0xc0]); // mov r8,rax (remaining count)
+    m.literal_rax(u64::from(p.seed));
+    m.literal_rcx(u64::from(p.pivot));
+    m.emit(&[0x41, 0xb9]); // mov r9d, increment
+    m.emit(&p.increment.to_le_bytes());
+    m.emit(&[0x41, 0xba]); // mov r10d, decrement
+    m.emit(&p.decrement.to_le_bytes());
+    m.emit(&[0x4d, 0x85, 0xc0]); // test r8,r8
+    let done = m.short(0x74);
+    let head = m.pos();
+    m.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
+    let subtract = m.short(0x73); // jae
+    m.emit(&[0x4c, 0x01, 0xc8]); // add rax,r9
+    let join = m.short(0xeb);
+    m.patch_short(subtract, m.pos())?;
+    m.emit(&[0x4c, 0x29, 0xd0]); // sub rax,r10
+    m.patch_short(join, m.pos())?;
+    m.emit(&[0x49, 0xff, 0xc8]); // dec r8 (only reached if nonzero)
+    m.condition(5, head)?; // jnz
+    m.patch_short(done, m.pos())?;
+    m.write_u64()
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -278,6 +318,60 @@ mod tests {
             Box::new(Code::Seq(Box::new(Code::Load(0)), Box::new(Code::Num(k)))),
             Box::new(Code::Binary(op)),
         )
+    }
+
+    #[test]
+    fn loop_countdown_and_unsigned_constants() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-loop-native").unwrap();
+        let path = temp.path().join("program");
+        for p in [
+            LoopPlan {
+                limit: 100,
+                seed: 7,
+                pivot: 50,
+                increment: 9,
+                decrement: 40,
+                bound: 100,
+            },
+            LoopPlan {
+                limit: 100,
+                seed: u32::MAX - 1,
+                pivot: u32::MAX - 2,
+                increment: 2,
+                decrement: u32::MAX - 2,
+                bound: u32::MAX,
+            },
+            LoopPlan {
+                limit: 0,
+                seed: 0,
+                pivot: 0,
+                increment: 0,
+                decrement: 0,
+                bound: 1,
+            },
+        ] {
+            install(&path, &loop_plan_image(p).unwrap());
+            for n in [0, 1, 2, 100] {
+                if n > p.limit {
+                    assert_eq!(
+                        execute(Command::new(&path).arg(n.to_string()))
+                            .status
+                            .code(),
+                        Some(2)
+                    );
+                    continue;
+                }
+                let mut x = u64::from(p.seed);
+                for _ in 0..n {
+                    x = if x < u64::from(p.pivot) {
+                        x + u64::from(p.increment)
+                    } else {
+                        x - u64::from(p.decrement)
+                    };
+                }
+                run(&path, n, x);
+            }
+        }
     }
 
     // Direct opcode differential tests (test-only unproved plans) also

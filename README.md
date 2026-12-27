@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.7 compact proof-checked abstract selection prototype |
+| M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -254,6 +254,45 @@ The actual runtime argument is parsed, calculated and printed; no linked
 language runtime or proof engine. See [compact backend](INPUT_COMPACT.md)
 and [benchmarks](BENCHMARKS.md). No general native-code verification or
 measured speedup is claimed.
+
+## M7.8 — real runtime comparison
+
+Measured add-one CLI with the same checked decimal U64 input and output
+on Linux x86-64; 100 measured launches per profile. File sizes exclude
+external shared libraries, proof bundles and compiler binaries.
+
+| Implementation | Executable bytes | Median launch-to-exit | p95 |
+| --- | ---: | ---: | ---: |
+| **Niyam M7.7 compact** | 333 B | 181.4 µs | 472.2 µs |
+| Rust std | 282,608 B | 1150.4 µs | 2206.2 µs |
+| Rust no_std + C entry/I/O | 8,696 B | 187.9 µs | 495.1 µs |
+| C libc PIE | 14,384 B | 773.6 µs | 1467.6 µs |
+| C freestanding | 8,624 B | 177.9 µs | 510.4 µs |
+| Zig ReleaseSmall | 4,928 B | 195.6 µs | 542.2 µs |
+
+Niyam's three measured executable sizes range from **333 to 343 bytes**.
+The benchmark verifies actual executable replay and exercises invalid
+input/output failures across all profiles. The Rust no_std baseline is a
+safe Rust kernel linked to freestanding C entry/I/O. Latency includes
+startup and I/O; it is not isolated compute speed. The sizes are
+measured configurations, not language-wide lower bounds.
+[Full benchmark, other workloads, proof costs and raw data](BENCHMARKS.md#m78--cross-language-runtime-size-and-latency).
+
+## M7.9 — bounded verified repetition
+
+**371 bytes**, real native backwards branch, 0–10 million runtime
+iterations of an admitted conditional recurrence. Lean checks the
+abstract loop's result bound, source agreement, no accumulator
+overflow/underflow and exact iteration count. Proofs remain offline;
+native encoder, backwards branch semantics and adapters remain trusted.
+
+The measured 10-million-step program took **9.055 ms median** (13.842 ms
+p95) on one Linux x86-64 host; estimated sustained slope **0.747 ns/step**.
+Comparable to measured freestanding Rust/Zig configurations on this
+recurrence, not a claim of general compute superiority.
+
+[Loop profile, example and trust boundary](INPUT_LOOP.md) ·
+[675 measured runs and comparison](BENCHMARKS.md#m79--sustained-bounded-native-repetition).
 
 ## Design principles
 

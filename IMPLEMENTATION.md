@@ -299,3 +299,16 @@ and a minimal internal decimal input/output/exit library. Native
 instruction/register semantics and admission/I/O adapters remain trusted.
 Separate versioned certificate/manifest and exact byte regeneration
 preserve the previous profiles. See INPUT_COMPACT.md and BENCHMARKS.md.
+
+## M7.9 — bounded repetition
+
+- Opt-in source-bound `repeat_bounded` profile with exact shape and
+  invariant admission, Lean replay, bounded runtime count and direct
+  compact ELF encoder using a backwards branch.
+- Separate loop and byte-count certificates, atomic bundle publication,
+  exact regeneration and tamper rejection. Encoder, actual counter and
+  native admission/I/O semantics remain trusted.
+- Unit and integration coverage of zero, limit, invalid inputs, unsigned
+  immediate boundaries, false proof witness and forged binary hashes.
+- Reproducible sustained recurrence benchmark with size/speed
+  comparators and raw samples. See INPUT_LOOP.md and BENCHMARKS.md.

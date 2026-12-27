@@ -5,6 +5,8 @@ use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
 mod binary_size;
 pub use binary_size::check_binary_size;
 mod input;
+mod input_loop;
+pub use input_loop::{CheckedLoop, LoopPlan, check_loop};
 mod memory;
 pub use input::{
     CheckedCompactInput, CheckedInput, CheckedOptimizedInput, CheckedRewrittenInput, CompactPlan,

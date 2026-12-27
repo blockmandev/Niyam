@@ -57,3 +57,11 @@ carry/borrow for selected immediate, register-right and general binary
 plan nodes. selected_expand binds the exact plan to the rewritten tree;
 selected_ok proves the universal common result/postcondition. Actual
 x86-64 opcode/register/ABI correspondence is not yet proved.
+
+InputLoop.lean is standalone. Its two generic axiom-free lemmas
+`safe_step` and `loop_ok` prove a bounded conditional recurrence's
+abstract unsigned arithmetic, result range, agreement and count by
+induction on the remaining iterations. The generated `program_ok`
+instantiates the exact accepted constants under the runtime count
+limit. Native backwards-branch encoding, countdown register and I/O
+adapters remain trusted. See INPUT_LOOP.md.
