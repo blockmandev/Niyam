@@ -285,3 +285,17 @@ required first, including discarded operands. The backend uses M7.5's
 unchecked body arithmetic only under the new universal theorem.
 Proofs are external and replay compares exact regenerated executable bytes.
 See INPUT_REWRITE.md and BENCHMARKS.md for scope and measured data.
+
+
+## M7.7 — compact native library and selected instruction plan
+
+The compact input profile builds on original source and rewrite proofs.
+Four generic axiom-free abstract selection lemmas plus two generated
+theorems bind the exact plan to the rewritten tree and prove result and
+no-carry agreement under the original precondition. The compact direct
+ELF backend implements register arithmetic with checked immediate
+width selection, balanced stack spills, short/near conditional branches,
+and a minimal internal decimal input/output/exit library. Native
+instruction/register semantics and admission/I/O adapters remain trusted.
+Separate versioned certificate/manifest and exact byte regeneration
+preserve the previous profiles. See INPUT_COMPACT.md and BENCHMARKS.md.

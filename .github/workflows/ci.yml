@@ -53,6 +53,8 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/InputOptimizeModel.lean"
           cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean proofs/Native.lean proofs/InputOptimize.lean proofs/InputRewrite.lean > "$RUNNER_TEMP/InputRewriteModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/InputRewriteModel.lean"
+          cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean proofs/Native.lean proofs/InputOptimize.lean proofs/InputRewrite.lean proofs/InputCompact.lean > "$RUNNER_TEMP/InputCompactModel.lean"
+          "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/InputCompactModel.lean"
       - name: Install pinned Rust for integrated proof checks
         run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
       - name: Source-bound proofs and native bundle integration

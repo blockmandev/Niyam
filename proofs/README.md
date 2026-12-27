@@ -49,3 +49,11 @@ preservation relation. The generated rewrite_ok, rewrite_compile and
 rewritten_ok theorems bind the source, rewritten tree, emitted stack
 body, abstract word result/no-carry flag and original postcondition.
 Faulty original source must be rejected before rewriting. See INPUT_REWRITE.md.
+
+
+InputCompact.lean follows InputRewrite. Four axiom-free generic lemmas
+establish successful source evaluation agreement and no abstract
+carry/borrow for selected immediate, register-right and general binary
+plan nodes. selected_expand binds the exact plan to the rewritten tree;
+selected_ok proves the universal common result/postcondition. Actual
+x86-64 opcode/register/ABI correspondence is not yet proved.

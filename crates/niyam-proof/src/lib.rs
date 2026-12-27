@@ -7,8 +7,8 @@ pub use binary_size::check_binary_size;
 mod input;
 mod memory;
 pub use input::{
-    CheckedInput, CheckedOptimizedInput, CheckedRewrittenInput, check_input, check_optimized_input,
-    check_rewritten_input,
+    CheckedCompactInput, CheckedInput, CheckedOptimizedInput, CheckedRewrittenInput, CompactPlan,
+    check_compact_input, check_input, check_optimized_input, check_rewritten_input,
 };
 mod native_bytes;
 pub use native_bytes::check_native_bytes;

@@ -30,6 +30,12 @@ tree transformation, rewritten stack code and abstract word result before
 direct ELF encoding. Native guard and adapter semantics remain trusted.
 See INPUT_REWRITE.md.
 
+The M7.7 compact profile selects a register-oriented abstract word plan
+and checks its expansion against the M7.6 rewrite. It then emits compact
+immediates and branches with a minimal native argv/U64/decimal I/O
+implementation. Actual instruction/register/spill semantics and native
+admission/ABI remain trusted. See INPUT_COMPACT.md.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).

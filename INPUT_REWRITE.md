@@ -55,3 +55,8 @@ Reproduce size results with `NIYAM_LEAN=/path/to/lean bash benchmarks/input-rewr
 These are deliberately redundant arithmetic fixtures that demonstrate the
 specific optimization; they are not representative application benchmarks
 or measured runtime speedups.
+
+
+The opt-in M7.7 compact profile independently checks an abstract
+instruction-selection plan over this rewrite before emitting compact
+native code; see INPUT_COMPACT.md. The M7.6 profile remains available.

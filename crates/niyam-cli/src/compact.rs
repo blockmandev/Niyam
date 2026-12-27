@@ -1,0 +1,417 @@
+//! M7.7 compact direct ELF: selected arithmetic plan and minimal native
+//! argv/U64/decimal stdout/exit routines. The plan is Lean checked; actual
+//! opcodes, register usage, admission and platform adapters remain trusted.
+use crate::tiny;
+use niyam_proof::{CheckedCompactInput, CompactPlan, runtime::Code};
+use niyam_syntax::Op;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Default)]
+struct Native {
+    code: Vec<u8>,
+}
+impl Native {
+    fn emit(&mut self, code: &[u8]) {
+        self.code.extend_from_slice(code);
+    }
+    fn pos(&self) -> usize {
+        self.code.len()
+    }
+    fn short(&mut self, opcode: u8) -> usize {
+        self.emit(&[opcode, 0]);
+        self.pos() - 1
+    }
+    fn patch_short(&mut self, at: usize, target: usize) -> Result<()> {
+        let d = i8::try_from(target as i64 - (at as i64 + 1))
+            .map_err(|_| "E_COMPACT_BRANCH: short relocation out of range")?;
+        *self
+            .code
+            .get_mut(at)
+            .ok_or("E_COMPACT_BRANCH: bad relocation")? = d as u8;
+        Ok(())
+    }
+    // Choose the shortest valid conditional branch to an existing label.
+    fn condition(&mut self, cc: u8, target: usize) -> Result<()> {
+        if let Ok(d) = i8::try_from(target as i64 - (self.pos() as i64 + 2)) {
+            self.emit(&[0x70 + cc, d as u8]);
+        } else {
+            let d = i32::try_from(target as i64 - (self.pos() as i64 + 6))?;
+            self.emit(&[0x0f, 0x80 + cc]);
+            self.emit(&d.to_le_bytes());
+        }
+        Ok(())
+    }
+    // Minimal native library: argc, bounded decimal U64 parser, shared
+    // checked-input failure exit. Exactly the previous admission grammar.
+    fn parse_u64(&mut self) -> Result<usize> {
+        let skip = self.short(0xeb);
+        let fail = self.pos();
+        self.emit(&[0x6a, 2, 0x5f, 0x6a, 60, 0x58, 0x0f, 0x05]); // exit(2)
+        self.patch_short(skip, self.pos())?;
+        self.emit(&[0x48, 0x83, 0x3c, 0x24, 2]); // cmp qword [rsp],2
+        self.condition(5, fail)?;
+        self.emit(&[
+            0x48, 0x8b, 0x74, 0x24, 16, // mov rsi,[rsp+16]
+            0x31, 0xc0, // xor eax,eax
+            0x45, 0x31, 0xc0, // xor r8d,r8d
+            0x6a, 10, 0x59, // push 10; pop rcx
+        ]);
+        let start = self.pos();
+        self.emit(&[0x0f, 0xb6, 0x16, 0x84, 0xd2]); // movzx edx,[rsi]; test dl,dl
+        let done = self.short(0x74);
+        self.emit(&[0x41, 0x83, 0xf8, 20]); // no more than 20 digits
+        self.condition(3, fail)?;
+        self.emit(&[0x83, 0xea, 48, 0x83, 0xfa, 9]); // unsigned digit range
+        self.condition(7, fail)?;
+        self.emit(&[0x41, 0x89, 0xd1, 0x48, 0xf7, 0xe1]); // save digit; mul rcx
+        self.condition(2, fail)?;
+        self.emit(&[0x4c, 0x01, 0xc8]); // add rax,r9
+        self.condition(2, fail)?;
+        self.emit(&[0x48, 0xff, 0xc6, 0x41, 0xff, 0xc0]); // inc rsi; inc r8d
+        let again = self.short(0xeb);
+        self.patch_short(again, start)?;
+        self.patch_short(done, self.pos())?;
+        self.emit(&[0x45, 0x85, 0xc0]); // reject empty input
+        self.condition(4, fail)?;
+        Ok(fail)
+    }
+    // mov rcx, value using a zero-extending imm32 where applicable.
+    fn literal_rcx(&mut self, n: u64) {
+        if let Ok(n) = u32::try_from(n) {
+            self.emit(&[0xb9]);
+            self.emit(&n.to_le_bytes());
+        } else {
+            self.emit(&[0x48, 0xb9]);
+            self.emit(&n.to_le_bytes());
+        }
+    }
+    fn literal_rax(&mut self, n: u64) {
+        if n == 0 {
+            self.emit(&[0x31, 0xc0]);
+        } else if signed8(n) {
+            self.emit(&[0x6a, n as u8, 0x58]); // sign-extended immediate
+        } else if let Ok(n) = u32::try_from(n) {
+            self.emit(&[0xb8]);
+            self.emit(&n.to_le_bytes());
+        } else {
+            self.emit(&[0x48, 0xb8]);
+            self.emit(&n.to_le_bytes());
+        }
+    }
+    // Lower precisely the existing guard shape, without changing or dropping
+    // any source precondition. RAX is preserved; compare unsigned words.
+    fn guard(&mut self, guard: &Code, fail: usize) -> Result<()> {
+        let Code::Seq(ab, o) = guard else {
+            return Err("E_COMPACT_GUARD: unexpected guard".into());
+        };
+        let Code::Seq(a, b) = ab.as_ref() else {
+            return Err("E_COMPACT_GUARD: unexpected operands".into());
+        };
+        let (Code::Load(0), Code::Num(n), Code::Binary(op)) = (a.as_ref(), b.as_ref(), o.as_ref())
+        else {
+            return Err("E_COMPACT_GUARD: unexpected guard shape".into());
+        };
+        if signed8(*n) {
+            self.emit(&[0x48, 0x83, 0xf8, *n as u8]);
+        } else if signed32(*n) {
+            self.emit(&[0x48, 0x3d]);
+            self.emit(&(*n as u32).to_le_bytes());
+        } else {
+            self.literal_rcx(*n);
+            self.emit(&[0x48, 0x39, 0xc8]);
+        }
+        let failure = match op {
+            Op::Eq => 5, // jne
+            Op::Lt => 3, // jae
+            Op::Le => 7, // ja
+            Op::Gt => 6, // jbe
+            Op::Ge => 2, // jb
+            _ => return Err("E_COMPACT_GUARD: unsupported predicate".into()),
+        };
+        self.condition(failure, fail)
+    }
+    fn register(&mut self, o: Op, input_right: bool) -> Result<()> {
+        self.emit(match (o, input_right) {
+            (Op::Add, false) => &[0x48, 0x01, 0xc8], // add rax,rcx
+            (Op::Sub, false) => &[0x48, 0x29, 0xc8],
+            (Op::Mul, false) => &[0x48, 0xf7, 0xe1], // mul rcx
+            (Op::Add, true) => &[0x48, 0x01, 0xf8],  // add rax,rdi
+            (Op::Sub, true) => &[0x48, 0x29, 0xf8],
+            (Op::Mul, true) => &[0x48, 0xf7, 0xe7], // mul rdi
+            _ => return Err("E_COMPACT_CODE: unsupported arithmetic".into()),
+        });
+        Ok(())
+    }
+    fn immediate(&mut self, o: Op, n: u64) -> Result<()> {
+        // x86-64 sign-extends immediate encodings. Negative representations
+        // are allowed only when their full 64-bit word is identical.
+        if signed8(n) {
+            let opcode: &[u8] = match o {
+                Op::Add => &[0x48, 0x83, 0xc0],
+                Op::Sub => &[0x48, 0x83, 0xe8],
+                Op::Mul => &[0x48, 0x6b, 0xc0], // IMUL low word
+                _ => return Err("E_COMPACT_CODE: unsupported arithmetic".into()),
+            };
+            self.emit(opcode);
+            self.emit(&[n as u8]);
+        } else if signed32(n) {
+            let opcode: &[u8] = match o {
+                Op::Add => &[0x48, 0x05],
+                Op::Sub => &[0x48, 0x2d],
+                Op::Mul => &[0x48, 0x69, 0xc0],
+                _ => return Err("E_COMPACT_CODE: unsupported arithmetic".into()),
+            };
+            self.emit(opcode);
+            self.emit(&(n as u32).to_le_bytes());
+        } else {
+            self.literal_rcx(n);
+            self.register(o, false)?;
+        }
+        Ok(())
+    }
+    // RDI holds the immutable parameter; RAX holds results. Nested
+    // nontrivial right operands spill only the preceding left result.
+    fn body(&mut self, p: &CompactPlan) -> Result<()> {
+        if self.pos() > 512 {
+            return Err("E_COMPACT_LIMIT: instruction budget exceeded".into());
+        }
+        match p {
+            CompactPlan::Input => self.emit(&[0x48, 0x89, 0xf8]), // mov rax,rdi
+            CompactPlan::Literal(n) => self.literal_rax(*n),
+            CompactPlan::Immediate(o, a, n) => {
+                self.body(a)?;
+                self.immediate(*o, *n)?;
+            }
+            CompactPlan::InputRight(o, a) => {
+                self.body(a)?;
+                self.register(*o, true)?;
+            }
+            CompactPlan::Binary(o, a, b) => {
+                self.body(a)?;
+                self.emit(&[0x50]); // push rax
+                self.body(b)?;
+                self.emit(&[0x48, 0x89, 0xc1, 0x58]); // mov rcx,rax; pop rax
+                self.register(*o, false)?;
+            }
+        }
+        Ok(())
+    }
+    // Minimal native library: format actual RAX into a 32-byte stack
+    // buffer, issue write(1, ...), and exit(0 iff all bytes were written).
+    fn write_u64(mut self) -> Result<Vec<u8>> {
+        self.emit(&[
+            0x48, 0x83, 0xec, 32, // sub rsp,32
+            0x48, 0x8d, 0x74, 0x24, 31, // lea rsi,[rsp+31]
+            0xc6, 0x06, 10, // newline
+            0x49, 0x89, 0xf0, // mov r8,rsi
+            0x6a, 10, 0x59, // push 10; pop rcx
+        ]);
+        let start = self.pos();
+        self.emit(&[
+            0x31, 0xd2, 0x48, 0xf7, 0xf1, // xor edx,edx; div rcx
+            0x80, 0xc2, 48, 0x48, 0xff, 0xce, 0x88, 0x16, // digit
+            0x48, 0x85, 0xc0, // test rax
+        ]);
+        let again = self.short(0x75);
+        self.patch_short(again, start)?;
+        self.emit(&[
+            0x49, 0x8d, 0x50, 1, 0x48, 0x29, 0xf2, // rdx = r8+1-rsi
+            0x6a, 1, 0x58, 0x89, 0xc7, 0x0f, 0x05, // write
+            0x31, 0xff, 0x48, 0x39, 0xd0, 0x40, 0x0f, 0x95, 0xc7, // status
+            0x6a, 60, 0x58, 0x0f, 0x05, // exit
+        ]);
+        Ok(tiny::elf(&self.code))
+    }
+}
+fn signed8(n: u64) -> bool {
+    n as i8 as i64 as u64 == n
+}
+fn signed32(n: u64) -> bool {
+    n as i32 as i64 as u64 == n
+}
+fn has_input(p: &CompactPlan) -> bool {
+    match p {
+        CompactPlan::Input | CompactPlan::InputRight(_, _) => true,
+        CompactPlan::Literal(_) => false,
+        CompactPlan::Immediate(_, a, _) => has_input(a),
+        CompactPlan::Binary(_, a, b) => has_input(a) || has_input(b),
+    }
+}
+
+pub(crate) fn image(proof: &CheckedCompactInput) -> Result<Vec<u8>> {
+    image_plan(proof.input().guards(), proof.plan())
+}
+fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
+    let mut native = Native::default();
+    let fail = native.parse_u64()?;
+    for guard in guards {
+        native.guard(guard, fail)?;
+    }
+    // Identity already resides in RAX after admission, no body instructions.
+    if !matches!(plan, CompactPlan::Input) {
+        if has_input(plan) {
+            native.emit(&[0x48, 0x89, 0xc7]); // mov rdi,rax
+        }
+        native.body(plan)?;
+    }
+    native.write_u64()
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::*;
+    use crate::test_native::{execute, install};
+    use niyam_proof::Scratch;
+    use std::{fs, path::Path, process::Command};
+
+    fn program(path: &Path, guards: &[Code], p: &CompactPlan) {
+        install(path, &image_plan(guards, p).unwrap());
+    }
+    fn run(path: &Path, x: u64, y: u64) {
+        let out = execute(Command::new(path).arg(x.to_string()));
+        assert!(out.status.success(), "input {x}");
+        assert_eq!(out.stdout, format!("{y}\n").as_bytes());
+    }
+    fn guard(op: Op, k: u64) -> Code {
+        Code::Seq(
+            Box::new(Code::Seq(Box::new(Code::Load(0)), Box::new(Code::Num(k)))),
+            Box::new(Code::Binary(op)),
+        )
+    }
+
+    // Direct opcode differential tests (test-only unproved plans) also
+    // exercise machine-word boundary encodings that source proofs restrict.
+    #[test]
+    fn selected_opcodes_and_immediate_widths() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-compact-opcodes").unwrap();
+        let path = temp.path().join("program");
+        for n in [
+            0,
+            1,
+            127,
+            128,
+            255,
+            32768,
+            i32::MAX as u64,
+            2147483648,
+            u32::MAX as u64,
+            4294967296,
+            u64::MAX - 128,
+            u64::MAX - 127,
+            u64::MAX,
+        ] {
+            program(&path, &[], &CompactPlan::Literal(n));
+            run(&path, 1, n);
+            for op in [Op::Add, Op::Sub, Op::Mul] {
+                let p = CompactPlan::Immediate(op, Box::new(CompactPlan::Input), n);
+                program(&path, &[], &p);
+                for x in [0u64, 3, u64::MAX] {
+                    let expected = match op {
+                        Op::Add => x.wrapping_add(n),
+                        Op::Sub => x.wrapping_sub(n),
+                        Op::Mul => x.wrapping_mul(n),
+                        _ => unreachable!(),
+                    };
+                    run(&path, x, expected);
+                }
+            }
+        }
+        // Ensure noncommutative operand order and nested spill preservation.
+        let p = CompactPlan::Binary(
+            Op::Sub,
+            Box::new(CompactPlan::InputRight(
+                Op::Mul,
+                Box::new(CompactPlan::Input),
+            )),
+            Box::new(CompactPlan::Binary(
+                Op::Add,
+                Box::new(CompactPlan::Immediate(
+                    Op::Mul,
+                    Box::new(CompactPlan::Input),
+                    3,
+                )),
+                Box::new(CompactPlan::Immediate(
+                    Op::Add,
+                    Box::new(CompactPlan::Input),
+                    2,
+                )),
+            )),
+        );
+        program(&path, &[], &p);
+        for x in [0u64, 7, 41, u64::MAX] {
+            run(
+                &path,
+                x,
+                x.wrapping_mul(x)
+                    .wrapping_sub(x.wrapping_mul(3).wrapping_add(x.wrapping_add(2))),
+            );
+        }
+    }
+
+    #[test]
+    fn minimal_library_admission_and_output_faults() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-compact-guards").unwrap();
+        let path = temp.path().join("program");
+        program(&path, &[], &CompactPlan::Input);
+        for x in [0, 1, 10, u64::MAX] {
+            run(&path, x, x);
+        }
+        for args in [
+            vec![],
+            vec![""],
+            vec!["-1"],
+            vec!["+1"],
+            vec!["1x"],
+            vec!["١"],
+            vec![" 1"],
+            vec!["1", "2"],
+            vec!["18446744073709551616"],
+            vec!["000000000000000000001"],
+        ] {
+            let out = execute(Command::new(&path).args(args));
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+        }
+        let out = execute(Command::new(&path).arg("00000000000000000001"));
+        assert_eq!(out.stdout, b"1\n");
+        if let Ok(full) = fs::OpenOptions::new().write(true).open("/dev/full") {
+            let status = execute(Command::new(&path).arg("42").stdout(full)).status;
+            assert_eq!(status.code(), Some(1));
+        }
+        for op in [Op::Eq, Op::Lt, Op::Le, Op::Gt, Op::Ge] {
+            for k in [0, 127, 128, 2147483648, u64::MAX] {
+                program(&path, &[guard(op, k)], &CompactPlan::Input);
+                for x in [0, 127, 128, 2147483648, u64::MAX] {
+                    let ok = match op {
+                        Op::Eq => x == k,
+                        Op::Lt => x < k,
+                        Op::Le => x <= k,
+                        Op::Gt => x > k,
+                        Op::Ge => x >= k,
+                        _ => unreachable!(),
+                    };
+                    let out = execute(Command::new(&path).arg(x.to_string()));
+                    assert_eq!(
+                        out.status.code(),
+                        Some(if ok { 0 } else { 2 }),
+                        "{op:?} {x} {k}"
+                    );
+                    if ok {
+                        assert_eq!(out.stdout, format!("{x}\n").as_bytes());
+                    } else {
+                        assert!(out.stdout.is_empty());
+                    }
+                }
+            }
+        }
+        // Enough guards to force a near backward failure branch.
+        let mut guards = (0..12).map(|_| guard(Op::Ge, 0)).collect::<Vec<_>>();
+        guards.push(guard(Op::Lt, 10));
+        program(&path, &guards, &CompactPlan::Input);
+        run(&path, 9, 9);
+        let out = execute(Command::new(&path).arg("10"));
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
