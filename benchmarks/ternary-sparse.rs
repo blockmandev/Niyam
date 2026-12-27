@@ -5,6 +5,8 @@ mod parallel;
 #[allow(dead_code)]
 #[path = "pack5-simd.rs"]
 mod simd;
+#[path = "ternary-tune.rs"]
+mod tune;
 use std::{
     arch::x86_64::*,
     env, fs,
@@ -264,7 +266,7 @@ fn supported(mode: &str) -> bool {
     match mode {
         "groups" => simd::supported("packed1") && is_x86_feature_detected!("avx512vbmi2"),
         "signs" => simd::supported("vnni") && is_x86_feature_detected!("bmi2"),
-        "packed1" => simd::supported("packed1"),
+        "avx2" | "vnni" | "vbmi" | "packed1" | "packed2" | "packed4" => simd::supported(mode),
         _ => false,
     }
 }
@@ -288,7 +290,11 @@ fn main() {
         );
         return;
     }
-    assert!(supported(mode) || (parallel_mode.is_some() && mode == "scalar"));
+    assert!(
+        mode == "tune"
+            || (parallel_mode.is_some() && (mode == "scalar" || supported(mode)))
+            || (matches!(mode, "packed1" | "groups" | "signs") && supported(mode))
+    );
     let reps: usize = args[4].parse().unwrap();
     assert!((1..=128).contains(&reps));
     // All encodings fit <= 2 bits per actual weight plus conservative tile/header overhead.
@@ -300,6 +306,23 @@ fn main() {
         .read_to_end(&mut buf)
         .unwrap();
     assert!(buf.len() >= cols && buf.len() <= max);
+    if mode == "tune" {
+        let workers = if args[5] == "auto" {
+            8
+        } else {
+            args[5].parse().unwrap()
+        };
+        let cap = args.get(6).map_or(0, |s| s.parse().unwrap());
+        let result = tune::run(buf, rows, cols, reps, workers, cap).unwrap_or_else(|e| {
+            eprintln!("E_TUNE: {e}");
+            std::process::exit(1)
+        });
+        let mut out = io::stdout().lock();
+        for v in result {
+            out.write_all(&v.to_le_bytes()).unwrap();
+        }
+        return;
+    }
     let (a, w) = buf.split_at(cols);
     if parallel_mode.is_some() {
         let workers = if args[5] == "auto" {
