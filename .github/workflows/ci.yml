@@ -53,6 +53,10 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/FrameMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/HeapMachine.lean
           set -o pipefail
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/NativeStream.lean | tee "$RUNNER_TEMP/native-stream-axioms.txt"
+          test "$(grep -c 'NiyamNativeStream.*does not depend on any axioms' "$RUNNER_TEMP/native-stream-axioms.txt")" -eq 14
+          if grep 'NiyamNativeStream.*depends on axioms:' "$RUNNER_TEMP/native-stream-axioms.txt"; then exit 1; fi
+          set -o pipefail
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/OptimizationLaws.lean | tee "$RUNNER_TEMP/optimization-laws-axioms.txt"
           test "$(grep -c 'NiyamOptimizationLaws.*does not depend on any axioms' "$RUNNER_TEMP/optimization-laws-axioms.txt")" -eq 3
           if grep 'NiyamOptimizationLaws.*depends on axioms:' "$RUNNER_TEMP/optimization-laws-axioms.txt"; then exit 1; fi

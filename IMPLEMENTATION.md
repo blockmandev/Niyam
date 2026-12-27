@@ -399,3 +399,13 @@ against the host AST evaluator. Runtime scalar parameters and inlined eager
 helpers are supported; non-eager control flow, contracts and heap
 references reject. Native parallel lowering and universal correspondence
 are pending. See COMPILER_DAG.md.
+
+## E3 — bounded native fused stream
+
+A narrow source profile admits a runtime U64 bound and a literal positive
+divisor. It emits a 73-byte register-only block for a deterministic
+first-square stream, with independently decoded abstract loop
+correspondence and an axiom-free universal source specification.
+The standalone ELF is regenerated exactly during verification.
+No runtime array, heap, allocator or scheduler. General DAG fusion,
+native synchronization and parallelism are pending. See NATIVE_STREAM.md.

@@ -1,0 +1,7 @@
+// All positive squares in this range are below U64_MAX: full scan, no match.
+fn main(n: U64) -> U64
+    requires n <= 1000000000
+    ensures result <= 1000000000000000000
+{
+    stream_first_square(n, 18446744073709551615)
+}

@@ -1,0 +1,6 @@
+fn main(n: U64) -> U64
+    requires n <= 4294967295
+    ensures result <= 18446744065119617025
+{
+    stream_first_square(n, 1)
+}

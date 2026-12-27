@@ -4,8 +4,9 @@
 use crate::tiny;
 use niyam_proof::{
     CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedHeap, CheckedLoop,
-    CheckedPairLoop, CheckedStack, CheckedWhile, CompactPlan, FrameOp, LoopPlan, LoopStep,
-    LoopTree, PairAction, PairSide, PairStep, StackPlan, StackSlot, runtime::Code,
+    CheckedNativeStream, CheckedPairLoop, CheckedStack, CheckedWhile, CompactPlan, FrameOp,
+    LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep, StackPlan, StackSlot,
+    runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -651,6 +652,56 @@ fn heap_plan_image(limit: u64, k: u32) -> Result<(Vec<u8>, std::ops::Range<usize
         (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
     ))
 }
+/// E3 bounded stream: machine core holds limit, divisor, root and square
+/// in registers. Includes its own decoded runtime bound and failure exit.
+pub(crate) fn stream_image(
+    proof: &CheckedNativeStream,
+) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    stream_plan_image(proof.limit(), proof.divisor())
+}
+fn stream_plan_image(limit: u32, divisor: u64) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    if divisor == 0 {
+        return Err("E_STREAM_DIVISOR: zero divisor".into());
+    }
+    let mut m = Native::default();
+    m.parse_u64()?;
+    let start = m.pos();
+    m.emit(&[0x48, 0x89, 0xc7, 0x41, 0xba]); // mov rdi,rax; mov r10d,limit
+    m.emit(&limit.to_le_bytes());
+    m.emit(&[0x4c, 0x39, 0xd7]); // cmp rdi,r10
+    let reject = m.short(0x77); // ja reject
+    m.emit(&[0x48, 0xb9]); // mov rcx,divisor
+    m.emit(&divisor.to_le_bytes());
+    m.emit(&[0x45, 0x31, 0xc0]); // xor r8d,r8d
+    let head = m.pos();
+    m.emit(&[0x49, 0x39, 0xf8]); // cmp r8,rdi
+    let miss = m.short(0x73);
+    m.emit(&[
+        0x49, 0xff, 0xc0, // inc r8
+        0x4c, 0x89, 0xc0, // mov rax,r8
+        0x49, 0xf7, 0xe0, // mul r8, high word zero by bound
+        0x49, 0x89, 0xc1, // mov r9,rax
+        0x48, 0xf7, 0xf1, // div rcx
+        0x48, 0x85, 0xd2, // test rdx,rdx
+    ]);
+    let again = m.short(0x75);
+    m.patch_short(again, head)?;
+    m.emit(&[0x4c, 0x89, 0xc8]); // mov rax,r9 (first matching square)
+    let found = m.short(0xeb);
+    m.patch_short(miss, m.pos())?;
+    m.emit(&[0x31, 0xc0]); // zero sentinel, no positive root matched
+    let empty = m.short(0xeb);
+    m.patch_short(reject, m.pos())?;
+    m.emit(&[0xbf, 2, 0, 0, 0, 0xb8, 60, 0, 0, 0, 0x0f, 0x05]); // exit(2); no stack access
+    let end = m.pos();
+    m.patch_short(found, end)?;
+    m.patch_short(empty, end)?;
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
+}
+
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -931,6 +982,39 @@ mod tests {
             let out = execute(Command::new(&path).arg((limit + 1).to_string()));
             assert_eq!(out.status.code(), Some(2));
             assert!(out.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    fn native_stream_boundaries_and_reference() {
+        let tmp = Scratch::create(&std::env::temp_dir(), "niyam-stream-native").unwrap();
+        let path = tmp.path().join("program");
+        for (limit, d) in [
+            (0, 1),
+            (100, 1),
+            (100, 9),
+            (100, 17),
+            (100, 9999),
+            (3333, 9999),
+            (100, u64::MAX),
+            (u32::MAX, 1),
+        ] {
+            let (image, region) = stream_plan_image(limit, d).unwrap();
+            assert_eq!(region.len(), 73);
+            install(&path, &image);
+            for n in [0, 1, 2, 10, 100, 3332, 3333, u64::from(limit)]
+                .into_iter()
+                .filter(|&n| n <= u64::from(limit))
+            {
+                let expected = (1..=n)
+                    .map(|i| i * i)
+                    .find(|v| v.is_multiple_of(d))
+                    .unwrap_or(0);
+                run(&path, n, expected);
+            }
+            let rejected = execute(Command::new(&path).arg((u64::from(limit) + 1).to_string()));
+            assert_eq!(rejected.status.code(), Some(2));
+            assert!(rejected.stdout.is_empty());
         }
     }
 

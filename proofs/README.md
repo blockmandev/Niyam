@@ -137,3 +137,11 @@ OptimizationLaws.lean seeds the E5 track with three axiom-free laws:
 ordered associative reduction across concatenation, distributivity and
 witnessed near-base complement multiplication. No compiler rewrites are
 enabled. See MATH_OPTIMIZATION.md.
+
+NativeStream.lean (E3) independently decodes the fixed 73-byte native
+stream core and proves fourteen axiom-free generic first-match, bound,
+progress, test-count, abstract register-loop and decoder theorems.
+Generated exact stream decoder, admitted/rejected input, word safety
+and (when applicable) full-scan certificates are also axiom-free.
+CPU instruction semantics, source admission and platform adapters
+remain trusted. See NATIVE_STREAM.md.
