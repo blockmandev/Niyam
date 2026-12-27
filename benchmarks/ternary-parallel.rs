@@ -7,17 +7,17 @@ use super::{
 use std::{hint::black_box, ops::Range, thread};
 
 const MAX_WORKERS: usize = 64;
-const STACK: usize = 256 * 1024;
+pub(super) const STACK: usize = 256 * 1024;
 #[derive(Debug, PartialEq, Eq)]
-struct Shard {
-    rows: Range<usize>,
-    bytes: Range<usize>,
+pub(super) struct Shard {
+    pub(super) rows: Range<usize>,
+    pub(super) bytes: Range<usize>,
 }
 fn boundary(rows: usize, workers: usize, i: usize) -> usize {
     rows * i / workers
 }
 
-fn plan(
+pub(super) fn plan(
     mode: &str,
     w: &[u8],
     rows: usize,
@@ -75,7 +75,7 @@ fn dense_mode(mode: &str) -> bool {
     )
 }
 
-enum Prepared {
+pub(super) enum Prepared {
     Dense {
         mode: String,
         acts: Vec<[i16; 5]>,
@@ -85,7 +85,7 @@ enum Prepared {
     Signs(Vec<[u8; 64]>),
 }
 impl Prepared {
-    fn new(mode: &str, a: &[u8]) -> Result<Self, &'static str> {
+    pub(super) fn new(mode: &str, a: &[u8]) -> Result<Self, &'static str> {
         if mode != "scalar" && !supported(mode) {
             return Err("CPU feature unavailable");
         }
@@ -115,7 +115,7 @@ impl Prepared {
             _ => return Err("invalid encoding"),
         })
     }
-    fn eval(&self, w: &[u8], out: &mut [i32]) {
+    pub(super) fn eval(&self, w: &[u8], out: &mut [i32]) {
         match self {
             Self::Dense {
                 mode,

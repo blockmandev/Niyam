@@ -9,31 +9,31 @@ const MAX_WORKERS: usize = 8;
 const DENSE: [&str; 6] = ["avx2", "vnni", "vbmi", "packed1", "packed2", "packed4"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Candidate {
-    mode: &'static str,
-    workers: usize,
-    bytes: usize,
+pub(super) struct Candidate {
+    pub(super) mode: &'static str,
+    pub(super) workers: usize,
+    pub(super) bytes: usize,
 }
-fn group_bytes(w: &[u8], stride: usize) -> usize {
+pub(super) fn group_bytes(w: &[u8], stride: usize) -> usize {
     w.chunks_exact(stride)
         .map(|row| row.len().div_ceil(64) * 8 + row.iter().filter(|&&b| b != 121).count())
         .sum()
 }
-fn groups(w: &[u8], stride: usize) -> Vec<u8> {
+pub(super) fn groups(w: &[u8], stride: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(group_bytes(w, stride));
     for row in w.chunks_exact(stride) {
         encode_groups(row, &mut out);
     }
     out
 }
-fn choose(scores: &[(Candidate, u128)], cap: usize) -> Option<Candidate> {
+pub(super) fn choose(scores: &[(Candidate, u128)], cap: usize) -> Option<Candidate> {
     scores
         .iter()
         .filter(|(c, _)| cap == 0 || c.bytes <= cap)
         .min_by_key(|(c, ns)| (*ns, c.workers, c.bytes, c.mode))
         .map(|(c, _)| *c)
 }
-fn candidate_plans(
+pub(super) fn candidate_plans(
     dense: usize,
     sparse: usize,
     workers: usize,
