@@ -51,9 +51,16 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(acts: &[[i16; 5]]) -> Self {
+        Self::prepare(acts, true)
+    }
+    pub fn planar_only(acts: &[[i16; 5]]) -> Self {
+        Self::prepare(acts, false)
+    }
+    fn prepare(acts: &[[i16; 5]], gather: bool) -> Self {
         assert!(acts.iter().flatten().all(|&x| (-128..=127).contains(&x)));
         let tiles = acts
             .chunks_exact(16)
+            .take(if gather { acts.len() / 16 } else { 0 })
             .map(|a| Tile {
                 first4: std::array::from_fn(|i| {
                     i32::from_le_bytes(std::array::from_fn(|j| a[i][j] as i8 as u8))
@@ -185,6 +192,102 @@ unsafe fn vbmi_row(w: &[u8], p: &Prepared, _acts: &[[i16; 5]]) -> i32 {
     }
 }
 
+// Four low trits in a byte (two bits per trit), folded through 242-b.
+// 128 entries instead of five separate 128-byte digit tables.
+const fn packed_table() -> [[u8; 64]; 2] {
+    let mut t = [[0; 64]; 2];
+    let mut b = 0;
+    while b < 128 {
+        let mut q = b;
+        let mut d = 0;
+        while d < 4 {
+            t[b / 64][b % 64] |= ((q % 3) as u8) << (2 * d);
+            q /= 3;
+            d += 1;
+        }
+        b += 1;
+    }
+    t
+}
+static PACKED: [[u8; 64]; 2] = packed_table();
+
+#[target_feature(enable = "avx512f,avx512bw,avx512vnni,avx512vbmi")]
+unsafe fn packed_rows<const N: usize>(w: &[u8], p: &Prepared, out: &mut [i32]) {
+    // Only invoked for a whole N-row block; each partial load is masked.
+    // No expanded matrix; N accumulators, a shared activation tile.
+    unsafe {
+        let mut acc = [_mm512_setzero_si512(); N];
+        let lo = _mm512_loadu_si512(PACKED[0].as_ptr().cast());
+        let hi = _mm512_loadu_si512(PACKED[1].as_ptr().cast());
+        let c122 = _mm512_set1_epi8(122);
+        let c242 = _mm512_set1_epi8(242u8 as i8);
+        let c170 = _mm512_set1_epi8(170u8 as i8);
+        let c80 = _mm512_set1_epi8(80);
+        let c161 = _mm512_set1_epi8(161u8 as i8);
+        let three = _mm512_set1_epi8(3);
+        let one = _mm512_set1_epi8(1);
+        for (i, t) in p.planar.iter().enumerate() {
+            let offset = i * 64;
+            let count = (p.groups - offset).min(64);
+            let a0 = _mm512_loadu_si512(t[0].as_ptr().cast());
+            let a1 = _mm512_loadu_si512(t[1].as_ptr().cast());
+            let a2 = _mm512_loadu_si512(t[2].as_ptr().cast());
+            let a3 = _mm512_loadu_si512(t[3].as_ptr().cast());
+            let a4 = _mm512_loadu_si512(t[4].as_ptr().cast());
+            for (j, ac) in acc.iter_mut().enumerate() {
+                let ptr = w.as_ptr().add(j * p.groups + offset);
+                let bytes = if count == 64 {
+                    _mm512_loadu_si512(ptr.cast())
+                } else {
+                    _mm512_maskz_loadu_epi8((1u64 << count) - 1, ptr.cast())
+                };
+                let r = _mm512_cmpgt_epu8_mask(bytes, c122);
+                let ix = _mm512_mask_sub_epi8(bytes, r, c242, bytes);
+                let packed = _mm512_permutex2var_epi8(lo, ix, hi);
+                // 0xaa - packed is independent digit complement (no borrow).
+                let packed = _mm512_mask_sub_epi8(packed, r, c170, packed);
+                *ac = _mm512_dpbusd_epi32(*ac, _mm512_and_si512(packed, three), a0);
+                *ac = _mm512_dpbusd_epi32(
+                    *ac,
+                    _mm512_and_si512(_mm512_srli_epi16::<2>(packed), three),
+                    a1,
+                );
+                *ac = _mm512_dpbusd_epi32(
+                    *ac,
+                    _mm512_and_si512(_mm512_srli_epi16::<4>(packed), three),
+                    a2,
+                );
+                *ac = _mm512_dpbusd_epi32(
+                    *ac,
+                    _mm512_and_si512(_mm512_srli_epi16::<6>(packed), three),
+                    a3,
+                );
+                let fifth = _mm512_add_epi8(
+                    _mm512_maskz_mov_epi8(_mm512_cmpgt_epu8_mask(bytes, c80), one),
+                    _mm512_maskz_mov_epi8(_mm512_cmpgt_epu8_mask(bytes, c161), one),
+                );
+                *ac = _mm512_dpbusd_epi32(*ac, fifth, a4);
+            }
+        }
+        for (a, out) in acc.into_iter().zip(out) {
+            *out = _mm512_reduce_add_epi32(a) - p.sum;
+        }
+    }
+}
+
+fn blocked<const N: usize>(w: &[u8], p: &Prepared, y: &mut [i32]) {
+    let n = y.len() / N * N;
+    let (body, tail) = y.split_at_mut(n);
+    let (wb, wt) = w.split_at(n * p.groups);
+    for (rows, ys) in wb.chunks_exact(N * p.groups).zip(body.chunks_exact_mut(N)) {
+        // SAFETY: feature check in evaluate; exact complete row partitions.
+        unsafe { packed_rows::<N>(rows, p, ys) }
+    }
+    for (row, out) in wt.chunks_exact(p.groups).zip(tail.chunks_exact_mut(1)) {
+        unsafe { packed_rows::<1>(row, p, out) }
+    }
+}
+
 // Internal API: packed weights have already been validated exactly once
 // by the caller. All gather indices are bounded even for invalid u8 codes
 // because CODES has 256 slots; invalid codes would give wrong arithmetic,
@@ -195,12 +298,14 @@ pub fn evaluate(mode: &str, weights: &[u8], acts: &[[i16; 5]], p: &Prepared, y: 
     assert_eq!(weights.len(), p.groups * y.len());
     match mode {
         "avx2" => {
+            assert_eq!(p.tiles.len(), p.groups / 16);
             assert!(is_x86_feature_detected!("avx2"));
             for (w, out) in weights.chunks_exact(p.groups).zip(y) {
                 *out = unsafe { avx2_row(w, p, acts) };
             }
         }
         "vnni" => {
+            assert_eq!(p.tiles.len(), p.groups / 16);
             assert!(
                 is_x86_feature_detected!("avx512f")
                     && is_x86_feature_detected!("avx512bw")
@@ -216,6 +321,14 @@ pub fn evaluate(mode: &str, weights: &[u8], acts: &[[i16; 5]], p: &Prepared, y: 
                 *out = unsafe { vbmi_row(w, p, acts) };
             }
         }
+        "packed1" | "packed2" | "packed4" => {
+            assert!(supported("vbmi"));
+            match mode {
+                "packed1" => blocked::<1>(weights, p, y),
+                "packed2" => blocked::<2>(weights, p, y),
+                _ => blocked::<4>(weights, p, y),
+            }
+        }
         _ => panic!("unsupported SIMD mode"),
     }
 }
@@ -228,7 +341,9 @@ pub fn supported(mode: &str) -> bool {
                 && is_x86_feature_detected!("avx512bw")
                 && is_x86_feature_detected!("avx512vnni")
         }
-        "vbmi" => supported("vnni") && is_x86_feature_detected!("avx512vbmi"),
+        "vbmi" | "packed1" | "packed2" | "packed4" => {
+            supported("vnni") && is_x86_feature_detected!("avx512vbmi")
+        }
         _ => false,
     }
 }
