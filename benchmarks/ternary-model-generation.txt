@@ -1,0 +1,2 @@
+generation f32: 32 bytes, scalar/auto identical; hex=18b98db98db98db98db98db98db98db98db98db98db98db98db98d9e94228180
+generation i8: 32 bytes, scalar/auto identical; hex=18b98db98db98db98db98db98db98db98db98db98dab803fd53fd53fd53fd53f

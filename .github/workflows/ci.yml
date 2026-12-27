@@ -91,6 +91,10 @@ jobs:
           test "$(grep -c 'TernaryTransformer.*depends on axioms:' "$RUNNER_TEMP/transformer-axioms.txt")" -eq 2
           test "$(grep -c 'TernaryTransformer.*does not depend on any axioms' "$RUNNER_TEMP/transformer-axioms.txt")" -eq 5
           if grep 'TernaryTransformer.*depends on axioms:' "$RUNNER_TEMP/transformer-axioms.txt" | grep -vE 'depends on axioms: \[propext\]$'; then exit 1; fi
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/TernaryModel.lean | tee "$RUNNER_TEMP/model-axioms.txt"
+          test "$(grep -c 'TernaryModel.*depends on axioms:' "$RUNNER_TEMP/model-axioms.txt")" -eq 4
+          test "$(grep -c 'TernaryModel.*does not depend on any axioms' "$RUNNER_TEMP/model-axioms.txt")" -eq 6
+          if grep 'TernaryModel.*depends on axioms:' "$RUNNER_TEMP/model-axioms.txt" | grep -vE 'depends on axioms: \[propext, Quot.sound\]$'; then exit 1; fi
           rustc --edition=2024 -C opt-level=3 -D warnings --test benchmarks/ternary-transformer.rs -o "$RUNNER_TEMP/transformer-tests"
           "$RUNNER_TEMP/transformer-tests"
           rustc --edition=2024 -C opt-level=3 --test benchmarks/ternary-sparse.rs -o "$RUNNER_TEMP/sparse-tests"

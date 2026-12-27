@@ -10,6 +10,19 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI10 — native multi-layer checkpoint inference (research)
+
+Bounded NYMMDL01 checkpoint loader, byte tokenizer, embeddings,
+stacked decoder blocks, final vocabulary logits and greedy byte
+generation. Float/INT8 KV selectable. 36/36 timed four-layer
+synthetic launches (3,072 output vectors) matched same-cache scalar
+logits bitwise. At d=1,024, context 64, SIMD f32 scored in 154.970 ms
+vs 2,624.611 ms scalar (16.94×); INT8 took 133.150 ms and reduced
+KV payload 74.90%, but agreed on only 59/64 top-1 predictions with
+f32. Ten abstract Lean theorems passed (six axiom-free, four using
+propext/Quot.sound). Untrained checkpoint; no BitNet compatibility,
+model quality, or external speed claim. See [AI10 research](AI_MODEL.md).
+
 ## AI9 — functional synthetic ternary transformer block (research)
 
 Four-head causal attention, RoPE, RMSNorm, fused pack5 projections,
