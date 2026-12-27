@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.5 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus a decoded two-slot native stack-memory profile. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.6 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves and checked register spills. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.5
+## Verified implementation results — M8.6
 
-Local M8.5 candidate: **38/38 standard Rust tests passed**, both new explicit stack proof and native tamper-rejection tests passed. Sixteen new generic stack-model theorems are axiom-free, as are the generated decoded-stack and memory-safety theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
+Local M8.6 candidate: **40/40 standard Rust tests passed**, the new explicit lease/decoder proof test passed, and the native tamper-rejection integration test passed. Twelve new generic frame-model theorems are axiom-free, as are the generated lease-plan, symbolic and decoded-frame theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
 
-### Completed CI baseline — M8.4
+### Completed CI baseline — M8.5
 
-Latest completed [GitHub Actions verification (PR #19, M8.4)](https://github.com/blockmandev/Niyam/actions/runs/52045569081), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #20, M8.5)](https://github.com/blockmandev/Niyam/actions/runs/52046494522), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 36/36 passed |
-| Explicit integration and proof test functions | 30/30 passed |
-| **Total test functions** | **66/66 passed** |
-| M8.4 named machine-model theorems | 13, no axioms |
+| Standard Rust test functions | 38/38 passed |
+| Explicit integration and proof test functions | 32/32 passed |
+| **Total test functions** | **70/70 passed** |
+| M8.5 named stack-model theorems | 16, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -48,6 +48,9 @@ Latest completed [GitHub Actions verification (PR #19, M8.4)](https://github.com
 | M8.5 two-local stack program | 374 bytes |
 | M8.5 U64 boundary stack program | 372 bytes |
 | M8.5 modeled owned frame | 16 bytes |
+| M8.6 multi-local move/borrow program | 413 bytes |
+| M8.6 U64 boundary frame program | 398 bytes |
+| M8.6 admitted owned frame sizes | 8–64 bytes |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -107,7 +110,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
-| M8 — Developer-defined verified control flow | M8.5 decoded native stack-memory correspondence |
+| M8 — Developer-defined verified control flow | M8.6 generalized native frames and logical leases |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -464,6 +467,41 @@ arbitrary pointer or whole-process memory safety proof is claimed.
 
 See [stack-memory profile](STACK_MACHINE.md) and [measured sizes](BENCHMARKS.md#m85--decoded-bounded-stack-memory-core).
 
+## M8.6 — variable frames and mathematical lifetime tracking
+
+```niyam
+fn main(n: U64) -> U64
+    requires n <= 1000000
+    ensures result <= 3000017
+{
+    let first = n;
+    let second = borrow(first) + 7;
+    let renamed = move(first);
+    let combined = borrow(second) + borrow(renamed);
+    let extra = combined + 3;
+    let total = extra + second;
+    total
+}
+```
+
+The `build-frame-machine` / `verify-frame-machine` profile supports
+1–8 owned U64 slots (8–64 bytes), immutable locals and checked
+RAX/RCX loads, spills and addition. A logical move transfers the
+same slot to a fresh binding and revokes the old name; a borrow
+is a non-escaping read of a value, not a reference. Lean checks
+the exact lease plan, symbolic value agreement and a finite decoded
+instruction-model safe trace with matched allocation/release.
+
+The multi-local example builds to **413 bytes** with a 40-byte
+owned frame; the U64 boundary example builds to **398 bytes** with
+a 32-byte frame. Both independently replay-verify within 512 bytes.
+The source bridge, hand-written instruction semantics, stack
+backing, core region and platform adapters remain trusted. General
+references, mutable borrowing, and native heap ownership are future
+work.
+
+See [frame profile](FRAME_MACHINE.md) and [measured sizes](BENCHMARKS.md#m86--variable-frames-logical-moves-and-spills).
+
 ## Design principles
 
 - **Defined behavior:** a pure computation has a unique specified result for every permitted input; total functions additionally prove termination. Effects are explicit.
@@ -522,6 +560,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Ranked while and nested countdown](WHILE_LOOP.md)
 - [Instruction-level loop-core correspondence](WHILE_MACHINE.md)
 - [Native bounded stack memory](STACK_MACHINE.md)
+- [Generalized native frames and leases](FRAME_MACHINE.md)
 
 ## Influences, not dependencies or endorsements
 

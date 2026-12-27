@@ -120,3 +120,11 @@ restricted ordinary two-local U64 program and conditional local
 return with a bounded precondition and postcondition. See
 [STACK_MACHINE.md](STACK_MACHINE.md) for precise grammar, native
 frame semantics and trust boundaries.
+
+## Experimental M8.6 frame-machine profile (not v0.1 core)
+
+The build-frame-machine / verify-frame-machine commands admit bounded
+immutable U64 locals, read-only value borrows, consuming logical moves
+and addition. See [FRAME_MACHINE.md](FRAME_MACHINE.md) for exact
+source grammar, lease rules, proof and trust boundary. No general
+reference type or heap operations are introduced.

@@ -102,3 +102,11 @@ access, per-access alignment/bounds/initialization, finite safe trace,
 result and frame release. Generated exact_stack_decode and
 stack_machine_ok bind actual bytes to the source plan. Stack backing,
 CPU conformance and wrapper adapters remain trusted. See STACK_MACHINE.md.
+
+FrameMachine.lean checks a concrete lease plan and symbolic word-body
+plan and independently decodes native frame bytes. Its 12 generic
+axiom-free theorems establish lease revocation, monotone source bounds,
+slot disjointness, checked symbolic/concrete step correspondence,
+finite safe trace and matched allocation/release. Generated exact
+lease/symbolic/decode and frame_machine_ok theorems bind the selected
+source plan and actual instruction region. See FRAME_MACHINE.md.

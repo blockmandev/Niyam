@@ -1642,3 +1642,112 @@ fn stack_machine_native_and_tamper() {
             .success()
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn frame_machine_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-frame-test").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/frame_locals.nym"
+    );
+    let wide = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/frame_boundary.nym"
+    );
+    let built = cli(&["build-frame-machine", src, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let rel = String::from_utf8(built.stdout).unwrap();
+    let bundle = rel.trim();
+    assert!(
+        cli(&["verify-frame-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    for n in [0u64, 1, 49, 50, 1000000] {
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{}\n", 3 * n + 17).as_bytes());
+    }
+    assert_eq!(
+        Command::new(&exe)
+            .arg("1000001")
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    let built = cli(&["build-frame-machine", wide, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let w = String::from_utf8(built.stdout).unwrap();
+    assert!(
+        cli(&["verify-frame-machine", w.trim(), "512"])
+            .status
+            .success()
+    );
+    let large = tmp.path().join(w.trim()).join("program");
+    for n in [0u64, 8, 49, u64::MAX / 2] {
+        let out = Command::new(&large).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{}\n", n * 2 + 1).as_bytes());
+    }
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let mut mutated = original.clone();
+    let pos = mutated
+        .windows(5)
+        .position(|x| x == [0x48, 0x89, 0x44, 0x24, 8])
+        .unwrap();
+    mutated[pos + 4] = 40; // out of frame
+    std::fs::write(&exe, &mutated).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let text = String::from_utf8(hash.stdout).unwrap();
+    let hash = text.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|s| {
+            if s.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{s}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let rejected = cli(&["verify-frame-machine", bundle, "512"]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(
+        cli(&["verify-frame-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
+    assert!(
+        !cli(&["verify-frame-machine", bundle, "512"])
+            .status
+            .success()
+    );
+}

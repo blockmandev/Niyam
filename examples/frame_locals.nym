@@ -1,0 +1,12 @@
+fn main(n: U64) -> U64
+    requires n <= 1000000
+    ensures result <= 3000017
+{
+    let first = n;
+    let second = borrow(first) + 7;
+    let renamed = move(first);
+    let combined = borrow(second) + borrow(renamed);
+    let extra = combined + 3;
+    let total = extra + second;
+    total
+}
