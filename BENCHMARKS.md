@@ -328,3 +328,21 @@ remain trusted. No timing threshold is used in CI.
 [Raw samples](benchmarks/loop-comparison/results/linux-x86_64/samples.tsv) ·
 [Summary](benchmarks/loop-comparison/results/linux-x86_64/summary.tsv) ·
 [Environment](benchmarks/loop-comparison/results/linux-x86_64/environment.json).
+
+## M8.1 — custom interval invariants, executable size
+
+Rust 1.101.0 and Lean 4.19.0, Linux x86-64. Both actual source-defined
+loops independently build and replay-verify with a 512-byte cap. The
+same binary for each source runs all three input counts.
+
+| Source | ELF bytes | Input 0 | Input 3 | Input 10,000,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Conditional doubling/add or literal subtract | 385 | 3 | 31 | 3 |
+| Saturating counter | 376 | 0 | 3 | 10 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/custom-loop-size.sh`.
+[Raw sizes, SHA-256 and observed outputs](benchmarks/custom-loop-size-linux-x86_64.tsv).
+The custom profile supports restricted user-defined transitions; these
+are different workloads from M7.9, so no incremental speed comparison
+is inferred. Proof bundles and compiler are external; native encoder and
+platform adapters remain trusted.

@@ -80,3 +80,12 @@ bound, using the restricted `repeat_bounded` intrinsic. The complete
 syntax, admissibility, semantics and trust boundary are specified in
 [INPUT_LOOP.md](INPUT_LOOP.md). This is not a general loop statement
 or extension of the core evaluator.
+
+## Experimental M8.1 profile (not v0.1 core)
+
+The opt-in `build-custom-loop` and `verify-custom-loop` commands admit
+`repeat_verified(count, seed, invariant, transition)`, with a single
+state, bounded runtime count and explicit inclusive interval invariant.
+[Custom loop profile](CUSTOM_LOOP.md) specifies its precise grammar,
+admission, checked semantics, proof obligations and trust boundary.
+General-purpose arbitrary loops are not yet admitted.

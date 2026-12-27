@@ -2,7 +2,10 @@
 //! argv/U64/decimal stdout/exit routines. The plan is Lean checked; actual
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
-use niyam_proof::{CheckedCompactInput, CheckedLoop, CompactPlan, LoopPlan, runtime::Code};
+use niyam_proof::{
+    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CompactPlan, LoopPlan, LoopStep, LoopTree,
+    runtime::Code,
+};
 use niyam_syntax::Op;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -282,6 +285,86 @@ fn loop_plan_image(p: LoopPlan) -> Result<Vec<u8>> {
     m.patch_short(done, m.pos())?;
     m.write_u64()
 }
+fn custom_tree(t: &LoopTree) -> CompactPlan {
+    match t {
+        LoopTree::State => CompactPlan::Input,
+        LoopTree::Literal(n) => CompactPlan::Literal(*n),
+        LoopTree::Sub(a, n) => CompactPlan::Immediate(Op::Sub, Box::new(custom_tree(a)), *n),
+        LoopTree::Add(a, b) | LoopTree::Mul(a, b) => {
+            let op = if matches!(t, LoopTree::Add(..)) {
+                Op::Add
+            } else {
+                Op::Mul
+            };
+            let lhs = Box::new(custom_tree(a));
+            match b.as_ref() {
+                LoopTree::Literal(n) => CompactPlan::Immediate(op, lhs, *n),
+                LoopTree::State => CompactPlan::InputRight(op, lhs),
+                _ => CompactPlan::Binary(op, lhs, Box::new(custom_tree(b))),
+            }
+        }
+    }
+}
+// Forward branches have a fixed-width relocation; backwards branches reuse
+// the compact encoder's checked displacement. Neither is formally decoded yet.
+fn near(m: &mut Native, opcode: &[u8]) -> usize {
+    m.emit(opcode);
+    let at = m.pos();
+    m.emit(&[0; 4]);
+    at
+}
+fn patch_near(m: &mut Native, at: usize, target: usize) -> Result<()> {
+    let displacement = i32::try_from(target as i64 - (at as i64 + 4))?;
+    m.code
+        .get_mut(at..at + 4)
+        .ok_or("E_CUSTOM_LOOP_BRANCH: bad relocation")?
+        .copy_from_slice(&displacement.to_le_bytes());
+    Ok(())
+}
+
+pub(crate) fn custom_loop_image(proof: &CheckedCustomLoop) -> Result<Vec<u8>> {
+    custom_loop_plan_image(proof.count_limit(), proof.seed(), proof.step())
+}
+fn custom_loop_plan_image(limit: u64, seed: u64, step: &LoopStep) -> Result<Vec<u8>> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    m.emit(&[0x49, 0x89, 0xc0]); // R8 = countdown, never clobbered by body
+    m.literal_rax(seed);
+    m.emit(&[0x4d, 0x85, 0xc0]); // test r8,r8
+    let done = near(&mut m, &[0x0f, 0x84]);
+    let head = m.pos();
+    m.emit(&[0x48, 0x89, 0xc7]); // RDI = previous state, immutable during expression
+    match step {
+        LoopStep::Assign(t) => m.body(&custom_tree(t))?,
+        LoopStep::Choose(p, a, b) => {
+            m.literal_rcx(*p);
+            m.emit(&[0x48, 0x39, 0xc8]); // unsigned cmp rax,rcx
+            let otherwise = near(&mut m, &[0x0f, 0x83]); // jae
+            m.body(&custom_tree(a))?;
+            let join = near(&mut m, &[0xe9]);
+            let label = m.pos();
+            patch_near(&mut m, otherwise, label)?;
+            m.body(&custom_tree(b))?;
+            let label = m.pos();
+            patch_near(&mut m, join, label)?;
+        }
+    }
+    m.emit(&[0x49, 0xff, 0xc8]); // dec r8, only if nonzero
+    m.condition(5, head)?;
+    let label = m.pos();
+    patch_near(&mut m, done, label)?;
+    m.write_u64()
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -372,6 +455,43 @@ mod tests {
                 run(&path, n, x);
             }
         }
+    }
+
+    #[test]
+    fn custom_loop_native_expression_boundaries() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-custom-native").unwrap();
+        let path = temp.path().join("program");
+        let t = LoopTree::Add(
+            Box::new(LoopTree::Mul(
+                Box::new(LoopTree::State),
+                Box::new(LoopTree::Literal(0)),
+            )),
+            Box::new(LoopTree::Add(
+                Box::new(LoopTree::Literal(u64::MAX - 1)),
+                Box::new(LoopTree::Literal(1)),
+            )),
+        );
+        install(
+            &path,
+            &custom_loop_plan_image(100, 3, &LoopStep::Assign(t)).unwrap(),
+        );
+        run(&path, 0, 3);
+        run(&path, 1, u64::MAX);
+        run(&path, 100, u64::MAX);
+        // A long branch exercises near forward relocation and backward countdown.
+        let mut long = LoopTree::Literal(0);
+        for _ in 0..16 {
+            long = LoopTree::Add(Box::new(long), Box::new(LoopTree::Literal(1u64 << 32)));
+        }
+        let step = LoopStep::Choose(1, long, LoopTree::Literal(0));
+        install(&path, &custom_loop_plan_image(100, 0, &step).unwrap());
+        run(&path, 1, 16u64 << 32);
+        run(&path, 2, 0);
+        run(&path, 99, 16u64 << 32);
+        assert_eq!(
+            execute(Command::new(&path).arg("101")).status.code(),
+            Some(2)
+        );
     }
 
     // Direct opcode differential tests (test-only unproved plans) also

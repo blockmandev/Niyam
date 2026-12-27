@@ -65,3 +65,11 @@ induction on the remaining iterations. The generated `program_ok`
 instantiates the exact accepted constants under the runtime count
 limit. Native backwards-branch encoding, countdown register and I/O
 adapters remain trusted. See INPUT_LOOP.md.
+
+CustomLoop.lean is standalone. Eight generic axiom-free theorems
+establish range witnesses for state/literal/add/multiply/literal-subtract,
+preservation for assignment and conditional steps, and induction for
+abstract checked source agreement and exact iteration count. Generated
+`preservation` and `program_ok` specialize the parsed transition and
+invariant; the source bridge, compact lowering and actual native
+instructions remain trusted. See CUSTOM_LOOP.md.

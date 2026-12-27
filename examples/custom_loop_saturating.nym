@@ -1,0 +1,7 @@
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result >= 0 && result <= 10
+{
+    repeat_verified(n, 0, state >= 0 && state <= 10,
+        if state < 10 { state + 1 } else { state })
+}

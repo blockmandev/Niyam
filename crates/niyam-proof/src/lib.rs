@@ -4,8 +4,10 @@ use niyam_eval::Value;
 use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Span, Type};
 mod binary_size;
 pub use binary_size::check_binary_size;
+mod custom_loop;
 mod input;
 mod input_loop;
+pub use custom_loop::{CheckedCustomLoop, LoopStep, LoopTree, check_custom_loop};
 pub use input_loop::{CheckedLoop, LoopPlan, check_loop};
 mod memory;
 pub use input::{

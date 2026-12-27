@@ -1,0 +1,3 @@
+fixture	bytes	sha256	input0	output0	input1	output1	input2	output2
+custom_loop	385	9a8afbe1e8c7cf7fb0b0dbd24fc114d13d53d4b7e8971d904ce5bbcc0e94a82d	0	3	3	31	10000000	3
+custom_loop_saturating	376	dbf01d28d4d7321a56283a6422ec787b71ce13e0eecb0112b08a23ce2edce2e7	0	0	3	3	10000000	10
