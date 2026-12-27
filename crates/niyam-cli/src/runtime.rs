@@ -343,7 +343,8 @@ pub fn verify(dir: &Path, budget: u64) -> Result<()> {
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests {
     use super::*;
-    use std::{os::unix::fs::PermissionsExt, process::Command};
+    use crate::test_native::{execute, install};
+    use std::process::Command;
 
     // Test the encoder directly, including paths invalid source proofs would
     // never publish; verifies runtime fault exit behavior on the host.
@@ -378,9 +379,8 @@ mod tests {
                 Box::new(Binary(op)),
             );
             let data = image(&code, value).unwrap();
-            fs::write(&path, data).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-            let out = Command::new(&path).output().unwrap();
+            install(&path, &data);
+            let out = execute(&mut Command::new(&path));
             if valid {
                 assert!(out.status.success(), "{op:?} {a} {b}");
                 assert_eq!(out.stdout, format!("{value}\n").as_bytes());

@@ -261,30 +261,12 @@ fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests {
     use super::*;
+    use crate::test_native::{execute, install};
     use niyam_proof::Scratch;
-    use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+    use std::{fs, path::Path, process::Command};
 
     fn program(path: &Path, guards: &[Code], p: &CompactPlan) {
-        let next = path.with_extension("next");
-        fs::write(&next, image_plan(guards, p).unwrap()).unwrap();
-        fs::set_permissions(&next, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::rename(next, path).unwrap();
-    }
-    fn execute(command: &mut Command) -> std::process::Output {
-        // Concurrent tests can fork while another fixture is being created,
-        // transiently retaining its CLOEXEC descriptor until exec.
-        // Retry only ETXTBSY from the host; never retry wrong program output.
-        let mut attempts = 0;
-        loop {
-            match command.output() {
-                Ok(out) => return out,
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 20 => {
-                    attempts += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                Err(e) => panic!("native exec failed: {e}"),
-            }
-        }
+        install(path, &image_plan(guards, p).unwrap());
     }
     fn run(path: &Path, x: u64, y: u64) {
         let out = execute(Command::new(path).arg(x.to_string()));
@@ -394,7 +376,7 @@ mod tests {
         let out = execute(Command::new(&path).arg("00000000000000000001"));
         assert_eq!(out.stdout, b"1\n");
         if let Ok(full) = fs::OpenOptions::new().write(true).open("/dev/full") {
-            let status = Command::new(&path).arg("42").stdout(full).status().unwrap();
+            let status = execute(Command::new(&path).arg("42").stdout(full)).status;
             assert_eq!(status.code(), Some(1));
         }
         for op in [Op::Eq, Op::Lt, Op::Le, Op::Gt, Op::Ge] {

@@ -3,6 +3,8 @@ mod input;
 mod native;
 mod native_checked;
 mod runtime;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod test_native;
 mod tiny;
 use std::{env, path::Path, process::ExitCode};
 
