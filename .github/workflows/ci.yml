@@ -51,6 +51,7 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/WhileMachineModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/StackMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/FrameMachine.lean
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/HeapMachine.lean
           cat proofs/Core.lean proofs/Runtime.lean > "$RUNNER_TEMP/RuntimeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/RuntimeModel.lean"
           cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean > "$RUNNER_TEMP/InputModel.lean"

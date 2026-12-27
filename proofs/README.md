@@ -110,3 +110,10 @@ slot disjointness, checked symbolic/concrete step correspondence,
 finite safe trace and matched allocation/release. Generated exact
 lease/symbolic/decode and frame_machine_ok theorems bind the selected
 source plan and actual instruction region. See FRAME_MACHINE.md.
+
+HeapMachine.lean independently decodes the exact dynamic heap ABI block
+and has 18 axiom-free generic named theorems for allocation size,
+alignment/bounds, ownership revocation, initialized access and distinct
+allocation/release outcomes. Generated exact decoder and outcome theorems
+tie the concrete bytes to the admitted source plan under the abstract
+Linux syscall contract. Not a full ISA or kernel proof. See HEAP_MACHINE.md.

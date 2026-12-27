@@ -1,0 +1,3 @@
+case	exit_code	stdout_bytes
+mmap_resource_limit	3	0
+munmap_seccomp_errno	4	0

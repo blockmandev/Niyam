@@ -1,0 +1,11 @@
+fn main(n: U64) -> U64
+    requires n <= 1048575
+    ensures result <= 1048582
+{
+    let block = alloc_words(n + 1);
+    let owner = move(block);
+    let written = write_word(owner, n, n + 7);
+    let value = read_word(written, n);
+    let released = free(written);
+    value
+}

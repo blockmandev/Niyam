@@ -369,3 +369,12 @@ safe trace, initialized aligned accesses, checked arithmetic, result
 and cleanup. Moves reuse the same slot and revoke the old owner;
 borrows are non-escaping value reads. General references, allocator
 and wrapper memory remain trusted or out of scope. See FRAME_MACHINE.md.
+
+## M8.7 — bounded native dynamic heap lease
+
+An opt-in source profile lowers a single input-sized mapping to a 121-byte
+Linux x86-64 mmap/write/read/munmap ABI block. Independent Lean template
+decoding binds exact emitted bytes to the abstract lease model and proves
+size, initialized last-word access and success/failure outcomes. The
+whole executable is regenerated during verification. No new Cargo
+dependencies; Linux and ISA conformance remain trusted. See HEAP_MACHINE.md.

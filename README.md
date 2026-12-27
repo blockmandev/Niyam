@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.6 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves and checked register spills. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.6
+## Verified implementation results — M8.7
 
-Local M8.6 candidate: **40/40 standard Rust tests passed**, the new explicit lease/decoder proof test passed, and the native tamper-rejection integration test passed. Twelve new generic frame-model theorems are axiom-free, as are the generated lease-plan, symbolic and decoded-frame theorems. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
+Local M8.7 candidate: **42/42 standard Rust tests passed**; the new explicit exact-decoder proof test and native integration/tamper test passed. **18 generic heap-model theorems are axiom-free.** Formatting and Clippy passed. Both native failure paths were exercised independently. Full M8.7 regression and GitHub CI are pending.
 
-### Completed CI baseline — M8.5
+### Completed CI baseline — M8.6
 
-Latest completed [GitHub Actions verification (PR #20, M8.5)](https://github.com/blockmandev/Niyam/actions/runs/52046494522), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #21, M8.6)](https://github.com/blockmandev/Niyam/actions/runs/52047487410), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 38/38 passed |
-| Explicit integration and proof test functions | 32/32 passed |
-| **Total test functions** | **70/70 passed** |
-| M8.5 named stack-model theorems | 16, no axioms |
+| Standard Rust test functions | 40/40 passed |
+| Explicit integration and proof test functions | 34/34 passed |
+| **Total test functions** | **74/74 passed** |
+| M8.6 named frame-model theorems | 12, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -51,6 +51,9 @@ Latest completed [GitHub Actions verification (PR #20, M8.5)](https://github.com
 | M8.6 multi-local move/borrow program | 413 bytes |
 | M8.6 U64 boundary frame program | 398 bytes |
 | M8.6 admitted owned frame sizes | 8–64 bytes |
+| M8.7 dynamic heap executables | 444–446 bytes |
+| M8.7 maximum requested payload | 8,388,608 bytes |
+| M8.7 native allocation/release fault cases | 2/2 passed |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -98,6 +101,10 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- memory-check example
 
 These guarantees apply to the abstract closed-trace model, not native heap operations, arbitrary Rust libraries or actual machine memory. The proof checker, parser/lowering, toolchain and host remain trusted. Native allocator correspondence and control-flow cleanup are the next ownership milestone.
 
+## Dynamic native heap lease — experimental M8.7
+
+A runtime input determines the requested mapping size (8 bytes to 8 MiB). An independent Lean ABI-block decoder and abstract lease model check size, initialized last-word access, ownership revocation and cleanup outcomes. Success requires a successful `munmap`; allocation failure exits 3 and release failure exits 4 with no successful output. Actual Linux fault-injection tests passed. The 444–446-byte executables contain no linked allocator. Linux, ISA conformance and exit reclamation remain trusted; this is not a general heap or kernel proof. See [heap-machine specification](HEAP_MACHINE.md).
+
 ## Development progress
 
 | Milestone | Status |
@@ -110,9 +117,9 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
-| M8 — Developer-defined verified control flow | M8.6 generalized native frames and logical leases |
+| M8 — Developer-defined verified control flow | M8.7 bounded dynamic native heap lease |
 
-**Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
+**Next ownership milestone:** extend M8.7 to multiple mappings, general indexing, and ownership cleanup across control-flow paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
 ## Ultra-small native executable — experimental M6.1
 

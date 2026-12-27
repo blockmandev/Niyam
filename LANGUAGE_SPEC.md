@@ -128,3 +128,13 @@ immutable U64 locals, read-only value borrows, consuming logical moves
 and addition. See [FRAME_MACHINE.md](FRAME_MACHINE.md) for exact
 source grammar, lease rules, proof and trust boundary. No general
 reference type or heap operations are introduced.
+
+## Experimental M8.7 heap-machine profile (not v0.1 core)
+
+The admitted pattern is alloc_words(n + 1), move, write_word at index n
+with value n + k, read_word at n, free, and scalar return. All five binding
+names must be distinct and the current lease must be used. Input n is
+bounded by a declared limit no greater than 1,048,575; k is a nonnegative
+signed-32-bit immediate, and the result bound is limit + k. Allocation
+failure exits 3; release failure exits 4. Only successful release permits
+successful output. See HEAP_MACHINE.md for the grammar and trust boundary.

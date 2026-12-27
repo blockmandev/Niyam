@@ -430,3 +430,20 @@ Moves reuse the original slot. Frame bytes exclude stack use of
 trusted platform adapters and are not total process memory; build
 tools and proof artifacts are external. Different workloads do not
 establish a speed or incremental size comparison.
+
+## M8.7 — input-sized native mapping
+
+Pinned Rust 1.101.0, Lean 4.19.0, Linux x86-64. Both fixtures were built
+and independently verified with a 512-byte file budget.
+
+| Fixture | ELF bytes | Maximum requested payload | Checked inputs |
+| --- | ---: | ---: | --- |
+| heap_word | 446 | 8,388,608 B | 0, 7, 1,048,575 |
+| heap_word_small | 444 | 256 B | 0, 7, 31 |
+
+All six valid outputs matched. Requested payload is not RSS or page-rounded
+mapping size. Actual child-only fault injection produced exit 3 on an
+address-space-limited mmap and exit 4 on seccomp-injected munmap errno,
+with zero stdout bytes on both. No latency or cross-language heap comparison
+was measured. See the raw heap-machine-size-linux-x86_64.tsv and
+heap-failure-linux-x86_64.tsv in benchmarks/ and reproduction in HEAP_MACHINE.md.
