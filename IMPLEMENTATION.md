@@ -312,3 +312,16 @@ preserve the previous profiles. See INPUT_COMPACT.md and BENCHMARKS.md.
   immediate boundaries, false proof witness and forged binary hashes.
 - Reproducible sustained recurrence benchmark with size/speed
   comparators and raw samples. See INPUT_LOOP.md and BENCHMARKS.md.
+
+## M8.1 — developer-defined bounded invariants
+
+An opt-in profile parses the exact `repeat_verified` call shape and
+proposes a conservative interval witness for every transition expression;
+Lean checks the source-bound witness and inductive theorem. A separate
+compact native loop emitter handles user-defined arithmetic and one
+conditional using checked forward/backward relocations; it shares the
+source-bound M7.9 bundle publication/replay infrastructure with a
+distinct manifest version. Negative tests cover seed, preservation,
+overflow, underflow, false postcondition, count limits, false proof and
+forged artifact hashes. Native encoder and adapters remain trusted.
+See CUSTOM_LOOP.md.

@@ -60,6 +60,12 @@ M7.3 extends the concrete byte decoder to unsigned comparison, Boolean operation
 
 Define lower IR and target machine semantics. Prove transformations or translation validation, ABI and assumptions. Extend certificates across compiler layers; only claim byte-level correctness when the connecting theorem exists. Start with Linux x86-64; other targets are separate proof obligations.
 
+## M8 — developer-defined verified control flow
+
+- M8.1: experimental single-state `repeat_verified` with developer-defined inclusive interval invariant and arithmetic/conditional transition; axiom-free initialization/preservation, checked arithmetic, postcondition and exact count; direct ELF with exact source proof and byte replay. See CUSTOM_LOOP.md.
+- M8.2: structured multi-state loops and relational/iteration-dependent invariants. Expand verified branch reasoning and supported expressions.
+- M8.3: verified termination measures for general while loops and nested loops; independent native backward-branch and register/stack correctness.
+
 ## Future application target — blockchain and contracts (not scheduled)
 
 After core, ownership and effects milestones, investigate a restricted deterministic execution profile/VM. Specify canonical transaction encoding, state transitions, fixed-width precision, linear asset ownership, deterministic gas and storage accounting, explicit ordered environment events, and contract deployment/upgrade semantics. All validators must use the same versioned state-transition rules. Foreign code and host calls must not introduce nondeterminism or uncontrolled authority. Verify financial invariants against stated specifications; protocol consensus, crypto, network availability and economic security need separate models and review. No blockchain or token implementation is part of M1.

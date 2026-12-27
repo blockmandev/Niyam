@@ -6,11 +6,15 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M7.9 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including a restricted bounded recurrence with an axiom-free abstract loop proof. General-purpose verified loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom single-state loops with developer-defined interval invariants and axiom-free abstract loop proofs. General-purpose multi-state and while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M7.9
+## Verified implementation results — M8.1
+
+Local M8.1 candidate: **32/32 standard Rust tests passed**, both new explicit proof/native integration tests passed, and the M7.9 bounded-loop integration regression passed. Formatting and Clippy passed. The full integration suite is running; the latest completed CI baseline is below.
+
+### Completed CI baseline — M7.9
 
 Latest completed [GitHub Actions verification (PR #15)](https://github.com/blockmandev/Niyam/actions/runs/52039631801), with pinned Rust 1.101.0 and Lean 4.19.0:
 
@@ -94,6 +98,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
+| M8 — Developer-defined verified control flow | M8.1 custom bounded loop invariants (single state) |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -315,6 +320,28 @@ recurrence, not a claim of general compute superiority.
 
 [Loop profile, example and trust boundary](INPUT_LOOP.md) ·
 [675 measured runs and comparison](BENCHMARKS.md#m79--sustained-bounded-native-repetition).
+
+## M8.1 — developer-defined loop invariants
+
+```niyam
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result >= 1 && result <= 99
+{
+    repeat_verified(n, 3, state >= 1 && state <= 99,
+        if state < 50 { state * 2 + 1 } else { state - 49 })
+}
+```
+
+Lean checks initialization, preservation, checked U64 arithmetic,
+the stated postcondition, and exact abstract iteration count. The
+conditional arithmetic example builds to **385 bytes**, and the
+saturating counter to **376 bytes**, both verified with a 512-byte budget.
+They take a real runtime count up to 10 million. Native opcode encoding,
+actual countdown/branch correspondence and adapters remain trusted.
+General multi-state/relational invariants and arbitrary while loops are
+not yet supported. See [custom loop profile](CUSTOM_LOOP.md) and
+[measured sizes](BENCHMARKS.md#m81--custom-interval-invariants-executable-size).
 
 ## Design principles
 
