@@ -1,8 +1,13 @@
 // AI9: experimental one-block decoder, synthetic weights; not a .nym backend.
 #![deny(unsafe_op_in_unsafe_fn)]
+#![deny(unsafe_code)]
+#[path = "transformer-cache.rs"]
+mod cache;
+#[path = "ternary-model.rs"]
+mod model;
 #[path = "transformer-reference.rs"]
 mod reference;
-#[allow(dead_code)]
+#[allow(dead_code, unsafe_code)]
 #[path = "pack5-simd.rs"]
 mod simd;
 use std::{
@@ -37,6 +42,7 @@ struct Matrix {
     cols: usize,
     rows: usize,
     codes: Vec<u8>,
+    gain: f32,
 }
 impl Matrix {
     fn new(rows: usize, cols: usize, seed: &mut u64) -> Self {
@@ -54,7 +60,12 @@ impl Matrix {
                 codes.push(b);
             }
         }
-        Self { cols, rows, codes }
+        Self {
+            cols,
+            rows,
+            codes,
+            gain: 1.0,
+        }
     }
 }
 struct Projection {
@@ -65,6 +76,9 @@ struct Projection {
 }
 impl Projection {
     fn new(d: usize, mode: &'static str) -> Self {
+        Self::with_rows(d, mode, 4 * d)
+    }
+    fn with_rows(d: usize, mode: &'static str, rows: usize) -> Self {
         let acts = vec![[0; 5]; (2 * d).div_ceil(5)];
         let layout = if mode == "scalar" {
             None
@@ -75,7 +89,7 @@ impl Projection {
         };
         Self {
             acts,
-            sums: vec![0; 4 * d],
+            sums: vec![0; rows],
             layout,
             mode,
         }
@@ -118,7 +132,7 @@ impl Projection {
                     .sum();
             }
         }
-        let factor = scale / (m.cols as f32).sqrt();
+        let factor = (scale / (m.cols as f32).sqrt()) * m.gain;
         for (dst, &s) in y.iter_mut().zip(sums.iter()) {
             *dst = s as f32 * factor;
         }
@@ -139,8 +153,7 @@ struct Block {
     gate_up: Matrix,
     down: Matrix,
     project: Projection,
-    cache_k: Vec<f32>,
-    cache_v: Vec<f32>,
+    cache: cache::Cache,
     rot: Vec<[f32; 2]>,
     norm: Vec<f32>,
     qkv_out: Vec<f32>,
@@ -175,6 +188,26 @@ impl Block {
             return Err("CPU feature unavailable");
         }
         let mut seed = SEED;
+        let matrices = [
+            Matrix::new(3 * d, d, &mut seed),
+            Matrix::new(d, d, &mut seed),
+            Matrix::new(4 * d, d, &mut seed),
+            Matrix::new(d, 2 * d, &mut seed),
+        ];
+        Self::from_matrices(d, ctx, mode, matrices, false)
+    }
+    fn from_matrices(
+        d: usize,
+        ctx: usize,
+        mode: &'static str,
+        matrices: [Matrix; 4],
+        quantized: bool,
+    ) -> Result<Self, &'static str> {
+        shape(d, ctx)?;
+        if mode != "scalar" && !simd::supported(mode) {
+            return Err("CPU feature unavailable");
+        }
+        let [qkv, o, gate_up, down] = matrices;
         let h = d / HEADS;
         let rot = (0..ctx)
             .flat_map(|p| {
@@ -188,13 +221,12 @@ impl Block {
             d,
             ctx,
             pos: 0,
-            qkv: Matrix::new(3 * d, d, &mut seed),
-            o: Matrix::new(d, d, &mut seed),
-            gate_up: Matrix::new(4 * d, d, &mut seed),
-            down: Matrix::new(d, 2 * d, &mut seed),
+            qkv,
+            o,
+            gate_up,
+            down,
             project: Projection::new(d, mode),
-            cache_k: vec![0.0; ctx * d],
-            cache_v: vec![0.0; ctx * d],
+            cache: cache::Cache::new(d, ctx, quantized),
             rot,
             norm: vec![0.0; d],
             qkv_out: vec![0.0; 3 * d],
@@ -223,18 +255,12 @@ impl Block {
         let table = &self.rot[p * h / 2..(p + 1) * h / 2];
         rotate(q, table);
         rotate(k, table);
-        self.cache_k[p * d..(p + 1) * d].copy_from_slice(k);
-        self.cache_v[p * d..(p + 1) * d].copy_from_slice(v);
+        self.cache.write(p, k, v)?;
         for head in 0..HEADS {
             let r = head * h..(head + 1) * h;
             let scores = &mut self.scores[..=p];
             for (t, s) in scores.iter_mut().enumerate() {
-                *s = q[r.clone()]
-                    .iter()
-                    .zip(&self.cache_k[t * d + r.start..t * d + r.end])
-                    .map(|(a, b)| a * b)
-                    .sum::<f32>()
-                    / (h as f32).sqrt();
+                *s = self.cache.dot(t, r.start, &q[r.clone()]) / (h as f32).sqrt();
             }
             let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let mut z = 0.0;
@@ -243,11 +269,7 @@ impl Block {
                 z += *s;
             }
             for i in r {
-                self.attn[i] = scores
-                    .iter()
-                    .enumerate()
-                    .map(|(t, s)| (*s / z) * self.cache_v[t * d + i])
-                    .sum();
+                self.attn[i] = self.cache.value_sum(i, scores, z);
             }
         }
         self.project.eval(&self.o, &self.attn, &mut self.residual);
@@ -277,7 +299,7 @@ impl Block {
             .sum()
     }
     fn cache_bytes(&self) -> usize {
-        (self.cache_k.capacity() + self.cache_v.capacity()) * 4
+        self.cache.bytes()
     }
     fn scratch_bytes(&self) -> usize {
         [
@@ -305,6 +327,9 @@ fn auto() -> &'static str {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("model") {
+        return model::cli(&args[2..]);
+    }
     if args.len() != 4 {
         return Err("usage: transformer scalar|auto|reference DIM CONTEXT".into());
     }
@@ -428,10 +453,8 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(a.step(&x).unwrap(), b.step(&x).unwrap());
         }
-        let old = a.cache_k[..64].to_vec();
-        let oldv = a.cache_v[..64].to_vec();
+        let (old, oldv) = a.cache.float_prefix(64);
         a.step(&[-0.4; 32]).unwrap();
-        assert_eq!(old, a.cache_k[..64]);
-        assert_eq!(oldv, a.cache_v[..64]);
+        assert_eq!((old, oldv), a.cache.float_prefix(64));
     }
 }
