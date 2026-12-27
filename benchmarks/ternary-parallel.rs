@@ -36,7 +36,7 @@ fn plan(
     } else {
         cols.div_ceil(5)
     };
-    let dense = matches!(mode, "scalar" | "packed1");
+    let dense = dense_mode(mode);
     if !dense && !matches!(mode, "groups" | "signs") {
         return Err("invalid encoding");
     }
@@ -68,8 +68,16 @@ fn plan(
     Ok(shards)
 }
 
+fn dense_mode(mode: &str) -> bool {
+    matches!(
+        mode,
+        "scalar" | "avx2" | "vnni" | "vbmi" | "packed1" | "packed2" | "packed4"
+    )
+}
+
 enum Prepared {
     Dense {
+        mode: String,
         acts: Vec<[i16; 5]>,
         packed: Option<simd::Prepared>,
     },
@@ -82,15 +90,25 @@ impl Prepared {
             return Err("CPU feature unavailable");
         }
         Ok(match mode {
-            "scalar" | "packed1" => {
+            m if dense_mode(m) => {
                 let acts: Vec<[i16; 5]> = a
                     .chunks(5)
                     .map(|g| {
                         std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8))
                     })
                     .collect();
-                let packed = (mode == "packed1").then(|| simd::Prepared::planar_only(&acts));
-                Self::Dense { acts, packed }
+                let packed = (mode != "scalar").then(|| {
+                    if matches!(mode, "avx2" | "vnni") {
+                        simd::Prepared::new(&acts)
+                    } else {
+                        simd::Prepared::planar_only(&acts)
+                    }
+                });
+                Self::Dense {
+                    mode: mode.to_owned(),
+                    acts,
+                    packed,
+                }
             }
             "groups" => Self::Groups(prepare_groups(a)),
             "signs" => Self::Signs(prepare_signs(a)),
@@ -100,10 +118,13 @@ impl Prepared {
     fn eval(&self, w: &[u8], out: &mut [i32]) {
         match self {
             Self::Dense {
+                mode,
                 acts,
                 packed: Some(p),
-            } => simd::evaluate("packed1", w, acts, p, out),
-            Self::Dense { acts, packed: None } => {
+            } => simd::evaluate(mode, w, acts, p, out),
+            Self::Dense {
+                acts, packed: None, ..
+            } => {
                 // Safe portable fallback, used by tests even without SIMD.
                 for (row, y) in w.chunks_exact(acts.len()).zip(out) {
                     *y = row

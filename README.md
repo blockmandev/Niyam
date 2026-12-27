@@ -10,6 +10,19 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI7 — hardware-aware kernel selection (standalone benchmark)
+
+The bounded tuner checks CPU features, exact encoded-weight size, and
+sample outputs against scalar arithmetic, then selects the lowest
+median measured candidate. On 4,096 × 4,096 synthetic weights,
+93/93 full reference comparisons and 9/9 kernel tests passed.
+Clustered group masking used 76.73% fewer weight bytes than pack5.
+Seven abstract Lean selection theorems passed (one axiom-free; six
+using only propext and/or Quot.sound). Cold tuning was slower than
+fixed execution and underestimated the benefit of extra workers;
+**not enabled by default**. No external BitNet comparison.
+See [AI7 research and raw results](AI_TUNING.md).
+
 ## AI6 — shared-weight multicore matvec research (standalone benchmark)
 
 Static fork/join row partitions reuse the E2 partition model, share
@@ -17,8 +30,8 @@ encoded weights and activation preparation, and write disjoint outputs.
 On synthetic 8,192 × 8,192 inputs, 80/80 reference vectors matched.
 Best dense scaling reached 2.525× at eight workers and best clustered
 group-mask scaling 2.123× at four. Eight-worker peak RSS was 160–168
-KiB higher than one worker (same encoded input). Three axiom-free and
-six propext-only mathematical theorems passed. Specialized benchmark,
+KiB higher than one worker (same encoded input). Four axiom-free and
+five propext-only mathematical theorems passed. Specialized benchmark,
 not arbitrary DAG scheduling or complete inference. See [AI6 research](AI_PARALLEL.md).
 
 ## AI5 — lossless sparse ternary research (standalone benchmark)
