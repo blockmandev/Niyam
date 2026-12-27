@@ -50,7 +50,7 @@ M7.2 independently decodes actual emitted bytes for a straight-line unsigned cal
 
 M7.3 extends the concrete byte decoder to unsigned comparison, Boolean operations and bounded forward control flow. It validates instruction boundaries and stack-depth consistency across both structural branch paths, while proving the concrete taken-path result. No external input or universal path-value proof yet.
 
-- M7.4: real bounded runtime inputs and universally quantified semantics.
+- M7.4: implemented opt-in one-argument U64 runtime input for the interval-proved arithmetic fragment, with universal source and stack-body correspondence and exact ELF replay. Input/precondition adapter and machine semantics remain trusted; see INPUT_BACKEND.md. More input types and universal native-byte proofs remain open.
 - M7.5: eliminate runtime checks only under proved obligations.
 - M7.6: verified optimization passes.
 - M7.7: minimal native library and instruction selection.

@@ -21,7 +21,7 @@ impl Code {
     fn branch(yes: Self, no: Self) -> Self {
         Self::Branch(Box::new(yes), Box::new(no))
     }
-    fn lean(&self) -> String {
+    pub(super) fn lean(&self) -> String {
         match self {
             Self::Num(n) => format!("(.num {n})"),
             Self::Bool(b) => format!("(.boolean {b})"),
