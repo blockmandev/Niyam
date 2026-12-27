@@ -1,0 +1,494 @@
+{
+  "revision": "0192f431f84ecd14857fb25966f3d8979e988bd0",
+  "versions": {
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "lean": "Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)",
+    "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
+    "ld": "GNU ld (GNU Binutils for Debian) 2.44",
+    "zig": "0.15.2",
+    "python": "3.12.16"
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "ram_reported": "MemTotal:       10206448 kB",
+  "cpu_affinity": [
+    0
+  ],
+  "seed": 7801,
+  "warmups_each": 10,
+  "samples_each": 100,
+  "niyam_cli_cargo_setup_ms_single": 32.537623,
+  "build_cache": "existing Cargo target and default Zig caches; new artifact directories",
+  "source_sha256": {
+    "add": "ddf66fb503a8be871edc6dcf677ddb3e661004736ef1a2bc12015d606788027d",
+    "square": "1ffb6d35b1b6adae0f19fa369d0710938e7eb5230194f03e08529530591fe34e",
+    "affine": "936a797f4631150cc70db4363c9c6e9cf2845a2b256e6530d8b9bfaa3d0dc2cb"
+  },
+  "commands": [
+    {
+      "cwd": "/workspace/scratch/1dd4874c9b95/niyam-work",
+      "argv": [
+        "cargo",
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "niyam-cli"
+      ]
+    },
+    {
+      "cwd": "/workspace/scratch/1dd4874c9b95/niyam-work",
+      "argv": [
+        "cargo",
+        "metadata",
+        "--format-version",
+        "1",
+        "--no-deps"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "build-input-compact",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/examples/input_add.nym",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "verify-input-compact",
+        "/tmp/niyam-m78-_r7pgna0/add/target/niyam/input-compact-build-22-1798335036377709253-4",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/std.rs",
+        "--edition=2024",
+        "--cfg",
+        "add",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "lto=fat",
+        "-C",
+        "strip=symbols",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/add/rust-std"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/kernel.rs",
+        "--edition=2024",
+        "--cfg",
+        "add",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "link-dead-code",
+        "--crate-type=lib",
+        "--emit=obj",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/add/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "nm",
+        "--defined-only",
+        "/tmp/niyam-m78-_r7pgna0/add/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=1",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "-DRUST_KERNEL=\"_RNvCsbJI2uTZxQHc_6kernel6kernelB1_\"",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "/tmp/niyam-m78-_r7pgna0/add/kernel.o",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/add/rust-no-std+C-entry"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=1",
+        "-Wl,--build-id=none",
+        "-fPIE",
+        "-pie",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/add/c-libc"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=1",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/add/c-freestanding"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/add",
+      "argv": [
+        "/tmp/niyam-tools/zig/zig",
+        "build-exe",
+        "-O",
+        "ReleaseSmall",
+        "-fstrip",
+        "-target",
+        "x86_64-linux",
+        "--dep",
+        "options",
+        "-Mroot=/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/main.zig",
+        "-Moptions=/tmp/niyam-m78-_r7pgna0/add/options.zig",
+        "-femit-bin=/tmp/niyam-m78-_r7pgna0/add/zig"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "build-input-compact",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/examples/input_square.nym",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "verify-input-compact",
+        "/tmp/niyam-m78-_r7pgna0/square/target/niyam/input-compact-build-321-1798335074847471336-4",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/std.rs",
+        "--edition=2024",
+        "--cfg",
+        "square",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "lto=fat",
+        "-C",
+        "strip=symbols",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/square/rust-std"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/kernel.rs",
+        "--edition=2024",
+        "--cfg",
+        "square",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "link-dead-code",
+        "--crate-type=lib",
+        "--emit=obj",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/square/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "nm",
+        "--defined-only",
+        "/tmp/niyam-m78-_r7pgna0/square/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=2",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "-DRUST_KERNEL=\"_RNvCsbJI2uTZxQHc_6kernel6kernelB1_\"",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "/tmp/niyam-m78-_r7pgna0/square/kernel.o",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/square/rust-no-std+C-entry"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=2",
+        "-Wl,--build-id=none",
+        "-fPIE",
+        "-pie",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/square/c-libc"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=2",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/square/c-freestanding"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/square",
+      "argv": [
+        "/tmp/niyam-tools/zig/zig",
+        "build-exe",
+        "-O",
+        "ReleaseSmall",
+        "-fstrip",
+        "-target",
+        "x86_64-linux",
+        "--dep",
+        "options",
+        "-Mroot=/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/main.zig",
+        "-Moptions=/tmp/niyam-m78-_r7pgna0/square/options.zig",
+        "-femit-bin=/tmp/niyam-m78-_r7pgna0/square/zig"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "build-input-compact",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/examples/input_affine.nym",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "/workspace/scratch/1dd4874c9b95/niyam-work/target/release/niyam",
+        "verify-input-compact",
+        "/tmp/niyam-m78-_r7pgna0/affine/target/niyam/input-compact-build-667-1798335115791473020-4",
+        "512"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/std.rs",
+        "--edition=2024",
+        "--cfg",
+        "affine",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "lto=fat",
+        "-C",
+        "strip=symbols",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/affine/rust-std"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "rustc",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/kernel.rs",
+        "--edition=2024",
+        "--cfg",
+        "affine",
+        "-C",
+        "opt-level=z",
+        "-C",
+        "panic=abort",
+        "-C",
+        "codegen-units=1",
+        "-C",
+        "link-dead-code",
+        "--crate-type=lib",
+        "--emit=obj",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/affine/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "nm",
+        "--defined-only",
+        "/tmp/niyam-m78-_r7pgna0/affine/kernel.o"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=3",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "-DRUST_KERNEL=\"_RNvCsbJI2uTZxQHc_6kernel6kernelB1_\"",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "/tmp/niyam-m78-_r7pgna0/affine/kernel.o",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/affine/rust-no-std+C-entry"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=3",
+        "-Wl,--build-id=none",
+        "-fPIE",
+        "-pie",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/affine/c-libc"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "gcc",
+        "-Os",
+        "-s",
+        "-DWORKLOAD=3",
+        "-Wl,--build-id=none",
+        "-DFREESTANDING",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-stack-protector",
+        "-nostdlib",
+        "-static",
+        "-no-pie",
+        "-Wl,-z,noexecstack",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/baseline.c",
+        "/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/start.S",
+        "-o",
+        "/tmp/niyam-m78-_r7pgna0/affine/c-freestanding"
+      ]
+    },
+    {
+      "cwd": "/tmp/niyam-m78-_r7pgna0/affine",
+      "argv": [
+        "/tmp/niyam-tools/zig/zig",
+        "build-exe",
+        "-O",
+        "ReleaseSmall",
+        "-fstrip",
+        "-target",
+        "x86_64-linux",
+        "--dep",
+        "options",
+        "-Mroot=/workspace/scratch/1dd4874c9b95/niyam-work/benchmarks/runtime-comparison/main.zig",
+        "-Moptions=/tmp/niyam-m78-_r7pgna0/affine/options.zig",
+        "-femit-bin=/tmp/niyam-m78-_r7pgna0/affine/zig"
+      ]
+    }
+  ]
+}
