@@ -68,7 +68,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
     if args[0] == "verify" {
         native::verify(path)?;
         eprintln!(
-            "PASS: source-model proof replay and recorded artifact hashes; native machine code not verified"
+            "PASS: source-model proof replay, exact rebuilt executable and recorded hashes; Rust compiler/linker trusted"
         );
         return Ok(());
     }

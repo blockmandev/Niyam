@@ -91,7 +91,48 @@ fn strict_native_build_and_tamper_rejection() {
     tampered.push(0);
     std::fs::write(&binary, tampered).unwrap();
     assert!(!invoke(&["verify", bundle]).status.success());
-    std::fs::write(&binary, original).unwrap();
+    // Attack: replacing both the program and its bundle-local digest must
+    // never authenticate the executable. Verify must not execute the script.
+    let manifest = temp.path().join(bundle).join("manifest.txt");
+    let original_manifest = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        &binary,
+        b"#!/bin/sh\nprintf 'TAMPERED\\n'\ntouch executed-tampered\n",
+    )
+    .unwrap();
+    let hash = Command::new("sha256sum").arg(&binary).output().unwrap();
+    assert!(hash.status.success());
+    let hash_text = String::from_utf8(hash.stdout).unwrap();
+    let digest = hash_text.split_whitespace().next().unwrap();
+    let rewritten = original_manifest
+        .lines()
+        .map(|line| {
+            if line.starts_with("program=") {
+                format!("program={digest}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(&manifest, rewritten).unwrap();
+    let denied = invoke(&["verify", bundle]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
+    assert!(!String::from_utf8_lossy(&denied.stderr).contains("PASS"));
+    assert!(!temp.path().join("executed-tampered").exists());
+    std::fs::write(&manifest, original_manifest).unwrap();
+    std::fs::write(&binary, &original).unwrap();
+    assert!(invoke(&["verify", bundle]).status.success());
+    // Independent builds from different staging paths must be byte-identical.
+    let second = invoke(&["build", good]);
+    assert!(second.status.success());
+    let second_path = String::from_utf8(second.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(temp.path().join(second_path.trim()).join("program")).unwrap(),
+        original
+    );
     std::fs::write(temp.path().join(bundle).join("proof.lean"), "tampered").unwrap();
     assert!(!invoke(&["verify", bundle]).status.success());
     let ran = invoke(&["run", good]);
