@@ -6,27 +6,49 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M1 universal numeric-function prototype.** The strict path checks every supported numeric helper for all valid U64 parameter values, and a closed main including reached call contracts, with pinned Lean 4.19.0 before Rust 1.101.0 native emission. The first universal fragment supports interval-constrained +, -, * arithmetic. General functions, canonical typed IR, verified source lowering and machine code, and library interop remain pending. No released compiler, audit or performance claim.
+**Status: M7.9 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including a restricted bounded recurrence with an axiom-free abstract loop proof. General-purpose verified loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results
+## Verified implementation results — M7.9
 
-Local results for the M2.1 prototype (Rust 1.101.0, Lean 4.19.0):
+Latest completed [GitHub Actions verification (PR #15)](https://github.com/blockmandev/Niyam/actions/runs/52039631801), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 15/15 passed |
-| Explicit integration and proof test functions | 6/6 passed |
-| **Total test functions** | **21/21 passed** |
+| Standard Rust test functions | 30/30 passed |
+| Explicit integration and proof test functions | 22/22 passed |
+| **Total test functions** | **52/52 passed** |
+| M7.9 named abstract loop theorems | 2, no axioms |
+| Rust formatting and Clippy (warnings denied) | Passed |
+| First-party unsafe Rust code | Forbidden |
+
+### Measured runtime and binary results
+
+| Benchmark metric | Result |
+| --- | ---: |
+| Smallest closed native executable (M6.1) | 222 bytes |
+| Smallest runtime-input executable (M7.7) | 317 bytes |
+| M7.8 cross-language timed launches | 1,800/1,800 validated |
+| M7.8 contract and fault checks | 864/864 passed |
+| M7.9 bounded-loop executable | 371 bytes |
+| M7.9 sustained benchmark executions | 675/675 validated |
+| M7.9 contract and fault checks | 180/180 passed |
+| M7.9 10 million iterations, median | 9.055 ms |
+
+Benchmark checks are separate from the 52 Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
+
+### Historical M2.1 ownership-model baseline
+
+| Verification metric | Result |
+| --- | ---: |
+| Original local test functions | 21/21 passed |
 | Named memory-model theorems | 7, no axioms |
 | Valid ownership traces | 5/5 accepted |
 | Invalid ownership traces | 20/20 rejected |
-| Rust formatting and Clippy (warnings denied) | Passed |
-| New third-party Cargo dependencies | 0 |
-| First-party unsafe Rust code | Forbidden |
+| New third-party Cargo dependencies at M2.1 | 0 |
 
-The ownership trace cases are included within the integration test suites, not additional test functions. These are local verification results, not performance benchmarks or a security audit.
+The ownership trace cases were included in the M2.1 integration tests, not additional test functions. They describe the abstract ownership model, not native heap safety.
 
 ## Mathematical memory ownership (M2.1)
 
