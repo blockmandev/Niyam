@@ -359,3 +359,13 @@ a shared release. The independent Lean decoder and instruction-model
 safe trace prove per-access ownership, bounds, initialization and
 cleanup. Source/region bridge, actual stack backing and adapters are
 trusted. See STACK_MACHINE.md.
+
+## M8.6 — variable frame and logical leases
+
+A separate frame-machine profile checks a source-bound lease compiler
+and symbolic expression plan, then independently decodes a matched
+8–64-byte frame and RAX/RCX calculation body. Lean proves the finite
+safe trace, initialized aligned accesses, checked arithmetic, result
+and cleanup. Moves reuse the same slot and revoke the old owner;
+borrows are non-escaping value reads. General references, allocator
+and wrapper memory remain trusted or out of scope. See FRAME_MACHINE.md.

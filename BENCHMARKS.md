@@ -413,3 +413,20 @@ The owned calculation frame is 16 bytes, not total process memory.
 Separate proof artifacts and compiler/verifier sizes are excluded.
 The workloads differ from M8.4, so no speed or size superiority is
 inferred. Wrapper and stack backing remain trusted.
+
+## M8.6 — variable frames, logical moves and spills
+
+Measured on Linux x86-64, Rust 1.101.0 and Lean 4.19.0. Both actual
+runtime executables replay-verify within 512 bytes.
+
+| Source | ELF bytes | Modeled frame bytes | Input 0 | Input 49 | Largest input | Output at largest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Multiple locals and move | 413 | 40 | 17 | 164 | 1,000,000 | 3,000,017 |
+| Two-register addition to U64 max | 398 | 32 | 1 | 99 | 9,223,372,036,854,775,807 | 18,446,744,073,709,551,615 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/frame-machine-size.sh`.
+[Raw sizes, hashes and outputs](benchmarks/frame-machine-size-linux-x86_64.tsv).
+Moves reuse the original slot. Frame bytes exclude stack use of
+trusted platform adapters and are not total process memory; build
+tools and proof artifacts are external. Different workloads do not
+establish a speed or incremental size comparison.

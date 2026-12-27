@@ -1,0 +1,11 @@
+fn main(n: U64) -> U64
+    requires n <= 9223372036854775807
+    ensures result <= 18446744073709551615
+{
+    let original = n;
+    let owner = move(original);
+    let doubled = borrow(owner) + borrow(owner);
+    let one = 1;
+    let total = doubled + one;
+    total
+}

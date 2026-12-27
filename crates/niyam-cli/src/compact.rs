@@ -3,9 +3,9 @@
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CheckedStack,
-    CheckedWhile, CompactPlan, LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep,
-    StackPlan, StackSlot, runtime::Code,
+    CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedLoop, CheckedPairLoop,
+    CheckedStack, CheckedWhile, CompactPlan, FrameOp, LoopPlan, LoopStep, LoopTree, PairAction,
+    PairSide, PairStep, StackPlan, StackSlot, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -544,6 +544,53 @@ fn stack_plan_image(p: StackPlan) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
         (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
     ))
 }
+/// M8.6: actual variable-size owned frame and explicit RAX/RCX word
+/// spills. The body and matched allocation/release are independently decoded.
+pub(crate) fn frame_image(proof: &CheckedFrame) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    frame_plan_image(proof.limit(), proof.frame_bytes(), proof.ops())
+}
+fn frame_plan_image(
+    limit: u64,
+    frame: u8,
+    ops: &[FrameOp],
+) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    m.emit(&[0x48, 0x83, 0xec, frame, 0x31, 0xc9]); // allocate; xor ecx,ecx
+    for op in ops {
+        match *op {
+            FrameOp::LoadA(d) => m.emit(&[0x48, 0x8b, 0x44, 0x24, d]),
+            FrameOp::LoadC(d) => m.emit(&[0x48, 0x8b, 0x4c, 0x24, d]),
+            FrameOp::StoreA(d) => m.emit(&[0x48, 0x89, 0x44, 0x24, d]),
+            FrameOp::AddImmediate(k) => {
+                m.emit(&[0x48, 0x05]);
+                m.emit(&k.to_le_bytes());
+            }
+            FrameOp::AddC => m.emit(&[0x48, 0x01, 0xc8]),
+            FrameOp::Literal(k) => {
+                m.emit(&[0xb8]);
+                m.emit(&k.to_le_bytes());
+            }
+        }
+    }
+    m.emit(&[0x48, 0x83, 0xc4, frame]);
+    let end = m.pos();
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -783,6 +830,29 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn variable_frames_native_spills() {
+        let tmp = Scratch::create(&std::env::temp_dir(), "niyam-frame-native").unwrap();
+        let path = tmp.path().join("program");
+        for slots in 1..=8u8 {
+            let mut ops = vec![FrameOp::StoreA(0)];
+            for j in 1..slots {
+                ops.extend([
+                    FrameOp::LoadA((j - 1) * 8),
+                    FrameOp::LoadC(0),
+                    FrameOp::AddC,
+                    FrameOp::StoreA(j * 8),
+                ]);
+            }
+            ops.push(FrameOp::LoadA((slots - 1) * 8));
+            let (image, _) = frame_plan_image(100, slots * 8, &ops).unwrap();
+            install(&path, &image);
+            for n in [0, 1, 37, 100] {
+                run(&path, n, n * u64::from(slots));
             }
         }
     }
