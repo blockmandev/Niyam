@@ -99,6 +99,37 @@ fn lut5(weights: &[u8], tables: &[[i16; 243]], y: &mut [i32]) {
     }
 }
 
+// Factor b = lo + 9*hi: 9 two-trit and 27 three-trit entries.
+type SplitTable = ([i16; 9], [i16; 27]);
+fn split_tables(acts: &[[i16; 5]]) -> Vec<SplitTable> {
+    fn dot(mut code: usize, a: &[i16]) -> i16 {
+        a.iter()
+            .map(|&x| {
+                let v = (code % 3) as i16 - 1;
+                code /= 3;
+                v * x
+            })
+            .sum()
+    }
+    acts.iter()
+        .map(|a| {
+            (
+                std::array::from_fn(|i| dot(i, &a[..2])),
+                std::array::from_fn(|i| dot(i, &a[2..])),
+            )
+        })
+        .collect()
+}
+fn split_eval(weights: &[u8], tables: &[SplitTable], y: &mut [i32]) {
+    for (row, out) in weights.chunks_exact(tables.len()).zip(y) {
+        *out = row
+            .iter()
+            .zip(tables)
+            .map(|(&b, (lo, hi))| i32::from(lo[(b % 9) as usize]) + i32::from(hi[(b / 9) as usize]))
+            .sum();
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mode = &args[1];
@@ -139,6 +170,18 @@ fn main() {
                 build_lut(black_box(&acts), black_box(&mut tables));
                 lut5(black_box(w), black_box(&tables), black_box(&mut y));
             }
+            "split" => split_eval(
+                black_box(w),
+                black_box(&split_tables(&acts)),
+                black_box(&mut y),
+            ),
+            "packed1" | "packed2" | "packed4" => simd::evaluate(
+                mode,
+                black_box(w),
+                black_box(&acts),
+                black_box(&simd::Prepared::planar_only(&acts)),
+                black_box(&mut y),
+            ),
             "avx2" | "vnni" | "vbmi" => simd::evaluate(
                 mode,
                 black_box(w),
@@ -162,7 +205,7 @@ mod tests {
 
     #[test]
     fn simd_all_codes_all_lanes_tails_and_extreme_activations() {
-        for mode in ["avx2", "vnni", "vbmi"] {
+        for mode in ["avx2", "vnni", "vbmi", "packed1", "packed2", "packed4"] {
             if !simd::supported(mode) {
                 continue;
             }
@@ -170,7 +213,11 @@ mod tests {
                 let acts: Vec<[i16; 5]> = (0..groups)
                     .map(|i| std::array::from_fn(|j| [-128, 127, -1, 0, 1][(i + j) % 5]))
                     .collect();
-                let p = simd::Prepared::new(&acts);
+                let p = if mode.starts_with("packed") {
+                    simd::Prepared::planar_only(&acts)
+                } else {
+                    simd::Prepared::new(&acts)
+                };
                 let weights: Vec<u8> = (0..243 * groups)
                     .map(|i| ((i / groups + i % groups) % 243) as u8)
                     .collect();
@@ -179,6 +226,29 @@ mod tests {
                 decode5(&weights, &acts, &mut expected);
                 simd::evaluate(mode, &weights, &acts, &p, &mut actual);
                 assert_eq!(actual, expected, "{mode}, {groups}");
+            }
+        }
+    }
+
+    #[test]
+    fn blocked_rows_and_tail_match() {
+        for mode in ["packed1", "packed2", "packed4"] {
+            if !simd::supported(mode) {
+                continue;
+            }
+            for groups in [1, 63, 64, 65, 1639] {
+                let a = vec![[-128, 127, 0, 1, -1]; groups];
+                let p = simd::Prepared::planar_only(&a);
+                for rows in 1..=9 {
+                    let w: Vec<u8> = (0..rows * groups)
+                        .map(|i| ((i * 19 + 71) % 243) as u8)
+                        .collect();
+                    let mut expected = vec![0; rows];
+                    let mut actual = vec![0; rows];
+                    decode5(&w, &a, &mut expected);
+                    simd::evaluate(mode, &w, &a, &p, &mut actual);
+                    assert_eq!(expected, actual, "{mode} {rows} {groups}");
+                }
             }
         }
     }
@@ -194,6 +264,8 @@ mod tests {
             let weights = [code, 242 - code];
             decode5(&weights, &acts, &mut decoded);
             lut5(&weights, &tables, &mut looked_up);
+            assert_eq!(decoded, looked_up);
+            split_eval(&weights, &split_tables(&acts), &mut looked_up);
             assert_eq!(decoded, looked_up);
         }
     }
