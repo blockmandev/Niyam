@@ -1,0 +1,3 @@
+fixture	bytes	sha256	input1	output1	input2	output2
+input_add	441	afc720a1460c6c6ae9d6e7dd283b172a426f2680bf7cc7451ffbf9af379cca98	41	42	100	101
+input_square	446	dd5d0934459a1da0775bcff6d63d1acfc2a1e125ac2713e1577202768b9d22be	41	1681	100	10000

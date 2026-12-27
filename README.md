@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.3 bounded native control-flow prototype |
+| M7 — Verified compiler backend | M7.5 proof-driven arithmetic-check elimination prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -170,6 +170,49 @@ stack depth at joins. Only the concrete taken path's value and fault avoidance
 are checked. General runtime inputs, backward branches, ELF loading, real
 stack addresses and the output adapter remain outside the calculation proof. Exact regeneration detects changed image bytes but is not full
 machine-code equivalence. See [native verification scope](NATIVE_VERIFICATION.md).
+
+## Real runtime inputs — experimental M7.4
+
+Niyam can build a direct Linux x86-64 ELF that accepts one decimal U64
+argument at runtime, with a universally proved source and stack-body
+calculation. The executable checks input syntax, U64 overflow and the
+precondition. It does not contain Lean or a mandatory runtime.
+
+| Fixture | Native ELF | Input 41 | Input 100 |
+| --- | ---: | ---: | ---: |
+| Add 1 | 441 B | 42 | 101 |
+| Square | 446 B | 1681 | 10000 |
+
+```sh
+bundle="$(NIYAM_LEAN=/path/to/lean cargo run --locked -q -p niyam-cli -- build-input examples/input_add.nym 512)"
+"$bundle/program" 41
+"$bundle/program" 100
+NIYAM_LEAN=/path/to/lean cargo run --locked -q -p niyam-cli -- verify-input "$bundle" 512
+```
+
+Only the single-parameter interval-proved arithmetic fragment is currently
+supported. The input adapter, machine-code encoding, precondition guard
+lowering and output adapter remain trusted. Exact regeneration and
+byte-count proofs are required; this is not universal native-byte
+verification. See [INPUT_BACKEND.md](INPUT_BACKEND.md).
+
+## Proof-driven check elimination — experimental M7.5
+
+Niyam can now remove body arithmetic overflow/underflow checks **only
+after an axiom-free universal Lean theorem proves that none can fire for
+any permitted U64 input**. The guarded profile stays available.
+
+| Same runtime program | Guarded | Proof-optimized | Saved |
+| --- | ---: | ---: | ---: |
+| Add one | 441 B | 435 B | 6 B |
+| Square | 446 B | 440 B | 6 B |
+| Subtract and multiply | 477 B | 465 B | 12 B |
+
+The executable retains input syntax, decimal overflow and precondition
+guards. Proofs remain external, and verification regenerates identical
+bytes. One branch is removed per arithmetic operation; no measured speedup
+or universal native-code proof is claimed. See [M7.5](INPUT_OPTIMIZATION.md)
+and [benchmarks](BENCHMARKS.md).
 
 ## Design principles
 

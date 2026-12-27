@@ -228,3 +228,48 @@ No claim is made about arbitrary runtime inputs, backward branches,
 hypothetical untaken-path arithmetic/register validity, real stack
 mapping, ELF loading, output adapter, native calls or generic source
 lowering/refinement. Independent human review remains open.
+
+## M7.4 — bounded runtime input prototype
+
+The separate build-input/verify-input profile supports exactly one decimal
+U64 argv argument with an interval-proved arithmetic main. It keeps the
+existing closed-main profiles unchanged. Input.lean provides three
+axiom-free generic lemmas including compile_correct, which connects
+successful arithmetic source evaluation to actual structured stack-body
+execution. The generated input_ok theorem is quantified over all allowed
+U64 values, binds the actual source and Code and checks the postcondition.
+Input parsing, precondition guard machine encoding, cleanup and output
+adapter remain trusted, as does the native emitter. Runtime guards remain
+in place; no proof-based removal yet. No new third-party dependencies or
+unsafe Rust.
+
+Local evidence (Rust 1.101.0, Lean 4.19.0):
+- cargo fmt --all; cargo clippy --workspace --all-targets --locked -- -D warnings;
+  cargo test --workspace --locked: 23 standard tests passed.
+- Concatenated Core, Runtime and Input models: checked; three new generic
+  model theorems have no axioms.
+- Targeted ignored integration input_universal_native_and_replay passed:
+  four native input programs, numeric boundaries including MAX,
+  malformed/missing/extra inputs, precondition violation, six invalid or
+  unproved source cases, fixed-budget failure, altered proof and swapped
+  binary with rewritten manifest rejected. Existing M7.3 35-test full
+  run was passed separately; the new full ignored run is not yet claimed.
+- input-size.sh: both programs built, replayed and executed; add 441 bytes
+  and square 446 bytes, different results using the same image.
+  See raw TSV and INPUT_BACKEND.md. No new cross-language speed measurement.
+
+The profile is only universal at source and stack-body level, not a proof
+of arbitrary native-byte behavior. Independent review and remote CI are
+still required.
+
+
+## M7.5 — proof-driven arithmetic check elimination
+
+The opt-in optimized input profile adds an independent Lean abstract word
+model and four generic axiom-free lemmas, then requires a source-bound
+universal optimized_ok theorem for the exact structured input body.
+Only the body arithmetic carry/borrow branches are removed. The baseline
+guarded path, input parser and precondition checks remain intact. Separate
+versioned manifests and regenerated proof/ELF comparisons reject
+cross-profile substitution. No new dependencies or unsafe Rust.
+See INPUT_OPTIMIZATION.md and BENCHMARKS.md for scope and evidence.

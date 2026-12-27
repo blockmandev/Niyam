@@ -1,0 +1,6 @@
+fn main(x: U64) -> U64
+    requires x >= 10 && x <= 100
+    ensures result == (x - 10) * 2
+{
+    (x - 10) * 2
+}

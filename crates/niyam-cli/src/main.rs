@@ -1,3 +1,4 @@
+mod input;
 mod native;
 mod native_checked;
 mod runtime;
@@ -6,6 +7,51 @@ use std::{env, path::Path, process::ExitCode};
 
 fn execute() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|cmd| {
+        cmd == "build-input"
+            || cmd == "verify-input"
+            || cmd == "build-input-opt"
+            || cmd == "verify-input-opt"
+    }) {
+        if args.len() != 3 {
+            return Err(
+                "E_USAGE: niyam build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes>"
+                    .into(),
+            );
+        }
+        let path = Path::new(&args[1]);
+        let budget = tiny::budget(&args[2])?;
+        if args[0] == "verify-input-opt" {
+            input::verify_opt(path, budget)?;
+            eprintln!(
+                "PASS: universal source, stack-body, no-carry and size proofs; exact regenerated ELF; admission guards, adapters and encoder trusted"
+            );
+        } else if args[0] == "build-input-opt" {
+            let source = native::read_source(path, 65_536)?;
+            let proof = niyam_proof::check_optimized_input(&source)?;
+            let bundle = input::build_opt(&proof, budget)?;
+            eprintln!(
+                "PASS: universal source, stack-body, no-carry and size proofs; admission guards, adapters and encoder trusted: {} bytes",
+                std::fs::metadata(bundle.join("program"))?.len()
+            );
+            println!("{}", bundle.display());
+        } else if args[0] == "verify-input" {
+            input::verify(path, budget)?;
+            eprintln!(
+                "PASS: universal source, stack-body and size proofs, exact regenerated ELF; input adapter and native encoder trusted"
+            );
+        } else {
+            let source = native::read_source(path, 65_536)?;
+            let proof = niyam_proof::check_input(&source)?;
+            let bundle = input::build(&proof, budget)?;
+            eprintln!(
+                "PASS: universal source, stack-body and size proofs; input adapter and native encoder trusted: {} bytes",
+                std::fs::metadata(bundle.join("program"))?.len()
+            );
+            println!("{}", bundle.display());
+        }
+        return Ok(());
+    }
     if args.first().is_some_and(|cmd| {
         cmd == "build-tiny"
             || cmd == "verify-tiny"
@@ -62,7 +108,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.len() != 2 {
-        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
+        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
     }
     let path = Path::new(&args[1]);
     if args[0] == "verify" {
