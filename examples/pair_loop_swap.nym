@@ -1,0 +1,6 @@
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result <= 100
+{
+    repeat_pair(n, 20, 80, left + right == 100, pair(right, left), right)
+}

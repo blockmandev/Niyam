@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom single-state loops with developer-defined interval invariants and axiom-free abstract loop proofs. General-purpose multi-state and while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.2 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops with axiom-free abstract loop proofs. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and while loops, native heap ownership, Rust library interoperability, and machine-code correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.1
+## Verified implementation results — M8.2
 
-Local M8.1 candidate: **32/32 standard Rust tests passed**, both new explicit proof/native integration tests passed, and the M7.9 bounded-loop integration regression passed. Formatting and Clippy passed. The full integration suite is running; the latest completed CI baseline is below.
+Local M8.2 candidate: **34/34 standard Rust tests passed**, both new explicit pair-loop proof and native tamper-rejection tests passed. All 10 named generic pair-loop theorems are axiom-free. Formatting and Clippy passed. Full regression and new GitHub CI results are pending.
 
-### Completed CI baseline — M7.9
+### Completed CI baseline — M8.1
 
-Latest completed [GitHub Actions verification (PR #15)](https://github.com/blockmandev/Niyam/actions/runs/52039631801), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (main, M8.1)](https://github.com/blockmandev/Niyam/actions/runs/52043017594), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 30/30 passed |
-| Explicit integration and proof test functions | 22/22 passed |
-| **Total test functions** | **52/52 passed** |
-| M7.9 named abstract loop theorems | 2, no axioms |
+| Standard Rust test functions | 32/32 passed |
+| Explicit integration and proof test functions | 24/24 passed |
+| **Total test functions** | **56/56 passed** |
+| M8.1 named abstract loop theorems | 8, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -39,8 +39,10 @@ Latest completed [GitHub Actions verification (PR #15)](https://github.com/block
 | M7.9 sustained benchmark executions | 675/675 validated |
 | M7.9 contract and fault checks | 180/180 passed |
 | M7.9 10 million iterations, median | 9.055 ms |
+| M8.2 guarded transfer | 398 bytes |
+| M8.2 simultaneous swap | 360 bytes |
 
-Benchmark checks are separate from the 52 Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
+Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
 ### Historical M2.1 ownership-model baseline
 
@@ -98,7 +100,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
-| M8 — Developer-defined verified control flow | M8.1 custom bounded loop invariants (single state) |
+| M8 — Developer-defined verified control flow | M8.2 two-state simultaneous conservation loops |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -339,9 +341,39 @@ conditional arithmetic example builds to **385 bytes**, and the
 saturating counter to **376 bytes**, both verified with a 512-byte budget.
 They take a real runtime count up to 10 million. Native opcode encoding,
 actual countdown/branch correspondence and adapters remain trusted.
-General multi-state/relational invariants and arbitrary while loops are
-not yet supported. See [custom loop profile](CUSTOM_LOOP.md) and
+Arbitrary multi-state/relational invariants and general while loops are
+not yet supported; M8.2 adds the restricted conservation profile below. See [custom loop profile](CUSTOM_LOOP.md) and
 [measured sizes](BENCHMARKS.md#m81--custom-interval-invariants-executable-size).
+
+## M8.2 — simultaneous state and relational invariants
+
+```niyam
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result <= 100
+{
+    repeat_pair(n, 20, 80, left + right == 100,
+        if left < 50 { pair(left + 3, right - 3) } else { pair(left - 7, right + 7) }, left)
+}
+```
+
+The developer declares a conservation law across two U64 states.
+Lean checks initialization, preservation, abstract checked arithmetic,
+exact iteration count and the projected postcondition. The guarded
+transfer example builds to **398 bytes**; the simultaneous swap builds
+to **360 bytes**. Both independently replay-verify with a 512-byte budget.
+The native body uses two state registers and no extra arithmetic fault
+branches. The encoder, source bridge and native loop/adapters are still
+trusted. General relational invariants and iteration-dependent proofs
+remain future work.
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-pair-loop examples/pair_loop.nym 512
+# Verify the printed bundle path:
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-pair-loop target/niyam/pair-loop-build-... 512
+```
+
+See [pair loop profile](PAIR_LOOP.md) and [measured sizes](BENCHMARKS.md#m82--relational-conservation-loops-executable-size).
 
 ## Design principles
 
@@ -397,6 +429,7 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 - [Roadmap and gates](ROADMAP.md)
 - [Agent and contributor rules](AGENTS.md)
 - [Benchmark methodology](BENCHMARKS.md)
+- [Two-state conservation loops](PAIR_LOOP.md)
 
 ## Influences, not dependencies or endorsements
 

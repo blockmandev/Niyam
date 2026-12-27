@@ -73,3 +73,10 @@ abstract checked source agreement and exact iteration count. Generated
 `preservation` and `program_ok` specialize the parsed transition and
 invariant; the source bridge, compact lowering and actual native
 instructions remain trusted. See CUSTOM_LOOP.md.
+
+PairLoop.lean is standalone. Ten axiom-free generic theorems establish
+transfer conservation, checked arithmetic correspondence, complementary
+donor bounds, preservation, loop induction with exact count and projection
+bounds. Generated preservation and program_ok bind the admitted plan to
+its declared total. Native and source-to-model correspondence remain
+trusted. See PAIR_LOOP.md.

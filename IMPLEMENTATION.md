@@ -325,3 +325,11 @@ distinct manifest version. Negative tests cover seed, preservation,
 overflow, underflow, false postcondition, count limits, false proof and
 forged artifact hashes. Native encoder and adapters remain trusted.
 See CUSTOM_LOOP.md.
+
+## M8.2 — simultaneous two-state conservation
+
+The opt-in repeat_pair profile proposes relational donor-bound witnesses and
+Lean checks conservation, abstract U64 arithmetic, count and projection.
+The direct ELF uses two distinct state registers and one countdown register;
+its source-bound bundle uses a separate manifest version and exact byte
+replay. Native encoding and I/O are trusted. See PAIR_LOOP.md.

@@ -3,8 +3,8 @@
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CompactPlan, LoopPlan, LoopStep, LoopTree,
-    runtime::Code,
+    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CompactPlan, LoopPlan,
+    LoopStep, LoopTree, PairAction, PairSide, PairStep, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -365,6 +365,87 @@ fn custom_loop_plan_image(limit: u64, seed: u64, step: &LoopStep) -> Result<Vec<
     patch_near(&mut m, done, label)?;
     m.write_u64()
 }
+// Both state registers are updated as one abstract transition. No runtime
+// checks in the body: the admitted transfer is proved safe for both words.
+fn pair_action(m: &mut Native, action: PairAction) {
+    match action {
+        PairAction::Hold => {}
+        PairAction::Swap => m.emit(&[0x4d, 0x87, 0xd1]),
+        PairAction::MoveLR(k) => {
+            m.literal_rcx(k);
+            m.emit(&[0x49, 0x29, 0xc9, 0x49, 0x01, 0xca]);
+        }
+        PairAction::MoveRL(k) => {
+            m.literal_rcx(k);
+            m.emit(&[0x49, 0x29, 0xca, 0x49, 0x01, 0xc9]);
+        }
+        PairAction::Reset(l, r) => {
+            m.literal_rax(l);
+            m.emit(&[0x49, 0x89, 0xc1]);
+            m.literal_rax(r);
+            m.emit(&[0x49, 0x89, 0xc2]);
+        }
+    }
+}
+pub(crate) fn pair_loop_image(proof: &CheckedPairLoop) -> Result<Vec<u8>> {
+    pair_loop_plan_image(
+        proof.count_limit(),
+        proof.seed(),
+        proof.step(),
+        proof.projection(),
+    )
+}
+fn pair_loop_plan_image(
+    limit: u64,
+    seed: (u64, u64),
+    step: PairStep,
+    projection: PairSide,
+) -> Result<Vec<u8>> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    m.emit(&[0x49, 0x89, 0xc0]); // R8 countdown
+    pair_action(&mut m, PairAction::Reset(seed.0, seed.1)); // R9 left, R10 right
+    m.emit(&[0x4d, 0x85, 0xc0]);
+    let done = near(&mut m, &[0x0f, 0x84]);
+    let head = m.pos();
+    match step {
+        PairStep::Plain(action) => pair_action(&mut m, action),
+        PairStep::Choose(side, pivot, a, b) => {
+            m.literal_rcx(pivot);
+            m.emit(match side {
+                PairSide::Left => &[0x49, 0x39, 0xc9],
+                PairSide::Right => &[0x49, 0x39, 0xca],
+            });
+            let otherwise = near(&mut m, &[0x0f, 0x83]);
+            pair_action(&mut m, a);
+            let join = near(&mut m, &[0xe9]);
+            let label = m.pos();
+            patch_near(&mut m, otherwise, label)?;
+            pair_action(&mut m, b);
+            let label = m.pos();
+            patch_near(&mut m, join, label)?;
+        }
+    }
+    m.emit(&[0x49, 0xff, 0xc8]);
+    m.condition(5, head)?;
+    let label = m.pos();
+    patch_near(&mut m, done, label)?;
+    m.emit(match projection {
+        PairSide::Left => &[0x4c, 0x89, 0xc8],
+        PairSide::Right => &[0x4c, 0x89, 0xd0],
+    });
+    m.write_u64()
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -492,6 +573,71 @@ mod tests {
             execute(Command::new(&path).arg("101")).status.code(),
             Some(2)
         );
+    }
+
+    #[test]
+    fn pair_loop_native_transitions() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-pair-native").unwrap();
+        let path = temp.path().join("program");
+        for projection in [PairSide::Left, PairSide::Right] {
+            {
+                let (side, pivot) = (PairSide::Left, 50);
+                let step =
+                    PairStep::Choose(side, pivot, PairAction::MoveRL(3), PairAction::MoveLR(7));
+                install(
+                    &path,
+                    &pair_loop_plan_image(100, (20, 80), step, projection).unwrap(),
+                );
+                let (mut l, mut r) = (20, 80);
+                for n in 0..=100 {
+                    run(&path, n, if projection == PairSide::Left { l } else { r });
+                    if l < pivot {
+                        l += 3;
+                        r -= 3;
+                    } else {
+                        l -= 7;
+                        r += 7;
+                    }
+                }
+            }
+            let step = PairStep::Choose(
+                PairSide::Right,
+                50,
+                PairAction::MoveLR(3),
+                PairAction::MoveRL(7),
+            );
+            install(
+                &path,
+                &pair_loop_plan_image(100, (80, 20), step, projection).unwrap(),
+            );
+            run(&path, 10, 50);
+            for action in [
+                PairAction::Hold,
+                PairAction::Swap,
+                PairAction::Reset(1, u64::MAX - 1),
+            ] {
+                install(
+                    &path,
+                    &pair_loop_plan_image(100, (u64::MAX, 0), PairStep::Plain(action), projection)
+                        .unwrap(),
+                );
+                run(
+                    &path,
+                    0,
+                    if projection == PairSide::Left {
+                        u64::MAX
+                    } else {
+                        0
+                    },
+                );
+                let (l, r) = match action {
+                    PairAction::Hold => (u64::MAX, 0),
+                    PairAction::Swap => (0, u64::MAX),
+                    _ => (1, u64::MAX - 1),
+                };
+                run(&path, 1, if projection == PairSide::Left { l } else { r });
+            }
+        }
     }
 
     // Direct opcode differential tests (test-only unproved plans) also

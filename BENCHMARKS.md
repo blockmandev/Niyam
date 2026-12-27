@@ -346,3 +346,20 @@ The custom profile supports restricted user-defined transitions; these
 are different workloads from M7.9, so no incremental speed comparison
 is inferred. Proof bundles and compiler are external; native encoder and
 platform adapters remain trusted.
+
+## M8.2 — relational conservation loops, executable size
+
+Measured locally on Linux x86-64 using Rust 1.101.0 and Lean 4.19.0.
+Each source builds and independently replay-verifies within 512 bytes.
+The same executable runs all three inputs.
+
+| Source | ELF bytes | Input 0 | Input 3 | Input 10,000,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Guarded balanced transfer | 398 | 20 | 29 | 50 |
+| Simultaneous swap | 360 | 80 | 20 | 80 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/pair-loop-size.sh`.
+[Raw byte sizes, hashes and outputs](benchmarks/pair-loop-size-linux-x86_64.tsv).
+These are different workloads from previous milestones; not a speed
+comparison. Sizes exclude source, proof, compiler and verifier. Encoder,
+native loop control and I/O remain trusted.

@@ -7,8 +7,10 @@ pub use binary_size::check_binary_size;
 mod custom_loop;
 mod input;
 mod input_loop;
+mod pair_loop;
 pub use custom_loop::{CheckedCustomLoop, LoopStep, LoopTree, check_custom_loop};
 pub use input_loop::{CheckedLoop, LoopPlan, check_loop};
+pub use pair_loop::{CheckedPairLoop, PairAction, PairSide, PairStep, check_pair_loop};
 mod memory;
 pub use input::{
     CheckedCompactInput, CheckedInput, CheckedOptimizedInput, CheckedRewrittenInput, CompactPlan,
