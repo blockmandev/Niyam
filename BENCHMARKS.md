@@ -380,3 +380,19 @@ Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/while-loop-size.sh`.
 These are distinct workloads; no speed comparison is inferred. External
 proof bundles, compiler and verifier are excluded. Native template
 semantics and platform adapters remain trusted.
+
+## M8.4 — instruction-model verification, zero executable growth
+
+Rust 1.101.0, Lean 4.19.0, Linux x86-64. The enhanced proof is external.
+Both examples replay-verify within 512 bytes; the same executable
+SHA-256 hashes as M8.3 establish zero growth.
+
+| Source | M8.3 bytes | M8.4 bytes | Change |
+| --- | ---: | ---: | ---: |
+| Ranked while | 359 | 359 | 0 |
+| Nested countdown | 370 | 370 | 0 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/while-machine-size.sh`.
+[Raw sizes, hashes and outputs](benchmarks/while-machine-size-linux-x86_64.tsv).
+No runtime speed change is inferred; executables are byte-identical.
+Proof bundle, compiler and verifier sizes are excluded.
