@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.2 concrete native calculation-byte prototype |
+| M7 — Verified compiler backend | M7.3 bounded native control-flow prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -136,9 +136,9 @@ Measured actual runtime executables (Linux x86-64):
 The runtime program is still closed and the x86 instruction encoder is
 trusted, not formally verified. See [runtime backend specification](RUNTIME_BACKEND.md).
 
-## Independent native-byte verification — experimental M7.2
+## Independent native-byte verification — experimental M7.3
 
-Latest full local suite: **34/34 test functions passed** (22 standard and 12 explicit integration/proof tests). Ten new native-model theorems report no axioms.
+Latest full local suite: **35/35 test functions passed** (22 standard and 13 explicit integration/proof tests). Twelve named native-model theorems report no axioms, including Boolean negation and stack-depth join consistency. Six additional structural assertions checked by kernel reduction.
 
 A separate native-checked profile validates the *actual* emitted x86-64
 calculation bytes using an independent Lean decoder and abstract register/
@@ -152,6 +152,8 @@ No additional executable bytes are needed for the external certificate.
 | --- | ---: | ---: |
 | Universal add | 302 B | 302 B |
 | Straight-line multiplication | 309 B | 309 B |
+| Conditional arithmetic | 352 B | 352 B |
+| Short-circuit Boolean | 322 B | 322 B |
 
 Identical executable hashes, independently replayed proofs and correct
 stdout in both profiles. See [BENCHMARKS.md](BENCHMARKS.md).
@@ -161,10 +163,12 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build-native-checked
 NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify-native-checked target/niyam/native-checked-build-... 512
 ```
 
-This profile is limited to straight-line U64 arithmetic, stack access and
-inlined numeric helpers. General branches, Boolean output, ELF loading,
-real stack addresses and the output adapter remain outside the calculation
-proof. Exact regeneration detects changed image bytes but is not full
+M7.3 supports U64 arithmetic, comparisons, Boolean results, short-circuiting,
+nested forward branches, stack access and inlined helpers. Both structural
+branch paths must have valid instruction-boundary targets and consistent
+stack depth at joins. Only the concrete taken path's value and fault avoidance
+are checked. General runtime inputs, backward branches, ELF loading, real
+stack addresses and the output adapter remain outside the calculation proof. Exact regeneration detects changed image bytes but is not full
 machine-code equivalence. See [native verification scope](NATIVE_VERIFICATION.md).
 
 ## Design principles

@@ -1,0 +1,3 @@
+fn main() -> Bool {
+    true || (1 / 0 == 0)
+}

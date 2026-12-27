@@ -439,9 +439,8 @@ fn native_checked_profiles_and_replay() {
             .unwrap()
     };
     for src in [
-        "fn main() -> U64 { if true { 42 } else { 0 } }",
-        "fn main() -> Bool { true }",
         "fn main() -> U64 { 18446744073709551615 + 1 }",
+        "fn main() -> U64 { if false { 42 } else { 1 / 0 } }",
     ] {
         fs::write(temp.path().join("test.nym"), src).unwrap();
         let out = invoke(&["build-native-checked", "test.nym", "512"]);
@@ -462,6 +461,16 @@ fn native_checked_profiles_and_replay() {
             "18446744073709551615",
         ),
         ("fn main() -> U64 { 128 + 2147483647 }", "2147483775"),
+        ("fn main() -> U64 { if true { 42 } else { 0 } }", "42"),
+        ("fn main() -> U64 { if false { 1 / 0 } else { 42 } }", "42"),
+        ("fn main() -> Bool { !false }", "true"),
+        ("fn main() -> Bool { false && (1 / 0 == 0) }", "false"),
+        ("fn main() -> Bool { true || (1 / 0 == 0) }", "true"),
+        ("fn main() -> Bool { 18446744073709551615 > 1 }", "true"),
+        (
+            "fn main() -> U64 { if 1 == 2 { 0 } else { if 3 <= 3 { 42 } else { 0 } } }",
+            "42",
+        ),
     ];
     let mut first = true;
     for (source, expected) in fixtures {

@@ -1,42 +1,25 @@
-//! Opt-in validation of the straight-line unsigned calculation region.
+//! Opt-in validation of the bounded forward-control-flow calculation region.
 use crate::{
     native::{digest, read_source},
     runtime::image_with_boundary,
     tiny,
 };
-use niyam_eval::Value;
-use niyam_proof::{
-    CheckedProof, Scratch,
-    runtime::{Code, check_runtime},
-};
-use niyam_syntax::Op;
+use niyam_proof::{CheckedProof, Scratch, runtime::check_runtime};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn supported(c: &Code) -> bool {
-    match c {
-        Code::Num(_) | Code::Load(_) | Code::DropBelow(_) => true,
-        Code::Binary(op) => matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem),
-        Code::Seq(a, b) => supported(a) && supported(b),
-        _ => false,
-    }
-}
-
 fn image(proof: &CheckedProof) -> Result<(Vec<u8>, usize)> {
     let (code, _) = check_runtime(proof)?;
-    if !matches!(proof.value(), Value::U64(_)) || !supported(&code) {
-        return Err("E_NATIVE_SCOPE: only straight-line U64 arithmetic, locals and inlined numeric helpers are modeled".into());
-    }
     image_with_boundary(&code, proof.value())
 }
 
 const FILES: [&str; 4] = ["program.nym", "native.lean", "size.lean", "program"];
 fn manifest(dir: &Path, len: usize, stop: usize, budget: u64) -> Result<String> {
     let mut text = format!(
-        "niyam-native-checked-v1\nverification=source-stack-and-native-calculation-region-and-size\nbackend=direct-elf-output-adapter-trusted\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={len}\nbudget={budget}\ncalculation_start=176\ncalculation_end={stop}\n"
+        "niyam-native-checked-v2\nverification=source-stack-and-native-calculation-region-and-size\nbackend=direct-elf-output-adapter-trusted\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={len}\nbudget={budget}\ncalculation_start=176\ncalculation_end={stop}\n"
     );
     for file in FILES {
         text.push_str(&format!("{file}={}\n", digest(&dir.join(file))?));
@@ -148,5 +131,37 @@ mod tests {
         let mut adapter = bytes.clone();
         adapter[stop] ^= 1;
         assert!(niyam_proof::check_native_bytes(&proof, &adapter, stop).is_ok());
+    }
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn independent_decoder_rejects_invalid_control_flow() {
+        let proof =
+            niyam_proof::check_source("fn main() -> U64 { if true { 42 } else { 17 } }").unwrap();
+        let (bytes, stop) = image(&proof).unwrap();
+        assert!(niyam_proof::check_native_bytes(&proof, &bytes, stop).is_ok());
+        let jz = bytes[176..stop]
+            .windows(2)
+            .position(|w| w == [0x0f, 0x84])
+            .unwrap()
+            + 176;
+        let rel = u32::from_le_bytes(bytes[jz + 2..jz + 6].try_into().unwrap()) as usize;
+        let else_pc = jz + 6 + rel;
+        assert_eq!(&bytes[else_pc..else_pc + 2], &[0x6a, 17]);
+        // A branch into the immediate of the untaken arm must fail, even
+        // though the executed true arm would still produce exactly 42.
+        let mut middle = bytes.clone();
+        middle[jz + 2..jz + 6].copy_from_slice(&((rel + 1) as u32).to_le_bytes());
+        assert!(niyam_proof::check_native_bytes(&proof, &middle, stop).is_err());
+        let mut outside = bytes.clone();
+        outside[jz + 2..jz + 6].copy_from_slice(&((stop + 1 - jz - 6) as u32).to_le_bytes());
+        assert!(niyam_proof::check_native_bytes(&proof, &outside, stop).is_err());
+        let mut unknown = bytes.clone();
+        unknown[else_pc] = 0x90;
+        assert!(niyam_proof::check_native_bytes(&proof, &unknown, stop).is_err());
+        // Replace PUSH imm8 with XOR EDX,EDX (same width, no stack push).
+        // The untaken arm would reach the join with a different depth.
+        let mut mismatch = bytes.clone();
+        mismatch[else_pc..else_pc + 2].copy_from_slice(&[0x31, 0xd2]);
+        assert!(niyam_proof::check_native_bytes(&proof, &mismatch, stop).is_err());
     }
 }

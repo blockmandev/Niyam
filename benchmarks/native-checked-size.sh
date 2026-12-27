@@ -11,7 +11,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 printf 'fixture\tprofile\tbytes\tsha256\n'
-for fixture in universal_add native_arithmetic; do
+for fixture in universal_add native_arithmetic native_control_flow native_boolean; do
     "$cli" check "$root/examples/$fixture.nym" > expected
     for profile in runtime native-checked; do
         bundle="$("$cli" "build-$profile" "$root/examples/$fixture.nym" 512)"
