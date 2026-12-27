@@ -71,3 +71,12 @@ Prove properties of the formal AST or canonical typed IR; bind it to normalized 
 ## 6. Future semantics (not v0.1)
 
 Refinement/dependent types, linear resources and explicit borrows; explicit Result and bounded arithmetic variants; recursion with ranking proofs, productive streams and resource bounds; deterministic concurrent schedules or proved commuting effects; explicit IO/state, capability tokens and external events; precisely specified floating-point rounding and nondeterminism. Stateful applications are deterministic only relative to complete specified environment and scheduling inputs. Unverified foreign code is not covered by core proofs. Introduce each feature through a versioned specification, proof obligations, implementation and acceptance tests.
+
+## Experimental M7.9 profile (not v0.1 core)
+
+The opt-in `build-input-loop` profile accepts a single unary U64
+main with a literal runtime iteration bound and a literal result
+bound, using the restricted `repeat_bounded` intrinsic. The complete
+syntax, admissibility, semantics and trust boundary are specified in
+[INPUT_LOOP.md](INPUT_LOOP.md). This is not a general loop statement
+or extension of the core evaluator.

@@ -286,3 +286,45 @@ Reproduce: [benchmark sources and protocol](benchmarks/runtime-comparison/README
 [Raw 1,800 samples](benchmarks/runtime-comparison/results/linux-x86_64/samples.tsv) ·
 [full summary](benchmarks/runtime-comparison/results/linux-x86_64/summary.tsv) ·
 [environment and exact commands](benchmarks/runtime-comparison/results/linux-x86_64/environment.json).
+
+
+## M7.9 — sustained bounded native repetition
+
+One Linux x86-64 shared host (AMD EPYC 9V74, logical CPU 0 affinity),
+Rust 1.101.0, Lean 4.19.0, GCC 14.2.0, Zig 0.15.2. Nine profiles,
+three actual iteration counts (0, 1m, 10m), three warmups and 25 measured
+samples each, 675 checked executions. All 180 contract/fault checks passed;
+Niyam source/word-plan proof and exact ELF replay passed. Output at 10m
+iterations is 51375 followed by a newline; the same 371-byte executable
+runs every admitted count. No precomputed result table.
+
+| Profile | File bytes | 10m p50 (ms) | 10m p95 (ms) | Estimated ns/iteration |
+| --- | ---: | ---: | ---: | ---: |
+| **Niyam compact loop** | 371 B | 9.055 | 13.842 | 0.747 |
+| C freestanding -Os | 8,624 B | 13.500 | 16.798 | 1.181 |
+| Rust std -z | 282,640 B | 11.299 | 17.351 | 0.870 |
+| Rust no_std + C -z | 8,696 B | 8.849 | 12.585 | 0.752 |
+| Zig ReleaseSmall | 4,928 B | 8.985 | 14.647 | 0.762 |
+| C freestanding -O3 | 8,624 B | 10.333 | 23.869 | 0.899 |
+| Rust std -O3 | 290,704 B | 12.021 | 16.104 | 0.981 |
+| Rust no_std + C -O3 | 8,696 B | 9.371 | 13.756 | 0.806 |
+| Zig ReleaseFast | 4,928 B | 8.842 | 25.209 | 0.760 |
+
+The estimate is (10m median - 1m median) / 9m, not direct CPU-cycle or
+instruction timing. Compiler flags are size and speed profiles, not
+globally optimal compiler configurations. Rust no_std uses a safe
+Rust kernel linked to C/assembly entry and I/O. Niyam had the smallest
+executable and similar sustained recurrence throughput to Rust no_std
+and Zig on this run; those two had marginally lower full 10m invocation
+medians in some configurations. Large p95 variability and one small
+recurrence on a shared host do not establish general speed leadership.
+The Python subprocess harness differs from the earlier M7.8 posix_spawn
+harness, so zero-count overhead is not directly comparable to M7.8.
+Raw sizes exclude external proof/stdlib/tool needs; Niyam's proof bundle
+is 5,895 B including the executable. Native machine-code semantics
+remain trusted. No timing threshold is used in CI.
+
+[Protocol and sources](benchmarks/loop-comparison/README.md) ·
+[Raw samples](benchmarks/loop-comparison/results/linux-x86_64/samples.tsv) ·
+[Summary](benchmarks/loop-comparison/results/linux-x86_64/summary.tsv) ·
+[Environment](benchmarks/loop-comparison/results/linux-x86_64/environment.json).

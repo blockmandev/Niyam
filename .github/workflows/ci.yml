@@ -43,6 +43,7 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" --version
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/Core.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/Memory.lean
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/InputLoop.lean
           cat proofs/Core.lean proofs/Runtime.lean > "$RUNNER_TEMP/RuntimeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/RuntimeModel.lean"
           cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean > "$RUNNER_TEMP/InputModel.lean"

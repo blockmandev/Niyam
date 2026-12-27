@@ -1,0 +1,6 @@
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result < 100000
+{
+    repeat_bounded(n, 7, 50000, 7919, 40009, 100000)
+}
