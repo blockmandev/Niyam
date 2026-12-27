@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.7 + E3 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease, plus a bounded native fused register stream. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 + E3 + AI1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease, plus a bounded native fused register stream. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — E3
+## Verified implementation results — AI1
 
-Local E3 candidate: **53/53 standard Rust test functions passed**, both new explicit proof/CLI tests passed, formatting and Clippy passed, and all three native fixture builds/verifications, five result checks, 18 timed full scans and six sampled-memory full scans passed. **Fourteen new stream-model theorems are axiom-free**. The new native verifier rejects executable swaps even with a forged recorded hash. Full E3 CI regression pending.
+Local AI1 candidate: **55/55 standard Rust test functions passed**, the new explicit proof/bundle regression passed, formatting and Clippy passed, and all 27 timed, 9 memory-sampled, and 3 automatic-dispatch matrix output comparisons passed. The generated AI1 concrete shape certificate is axiom-free; eight generic abstract Int arithmetic theorems use pinned Lean standard axioms (isolated experimental profile, not strict ISA verification). Full AI1 CI regression pending.
 
-### Completed CI baseline — E2
+### Completed CI baseline — E3
 
-Latest completed [GitHub Actions verification (PR #24, E2)](https://github.com/blockmandev/Niyam/actions/runs/52115310817), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #25, E3)](https://github.com/blockmandev/Niyam/actions/runs/52116900365), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 51/51 passed |
-| Explicit integration and proof test functions | 38/38 passed |
-| **Total test functions** | **89/89 passed** |
-| E2 compiler DAG and foundational math theorems | 12 axiom-free |
+| Standard Rust test functions | 53/53 passed |
+| Explicit integration and proof test functions | 40/40 passed |
+| **Total test functions** | **93/93 passed** |
+| E3 generic stream theorems | 14 axiom-free |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -65,6 +65,11 @@ Latest completed [GitHub Actions verification (PR #24, E2)](https://github.com/b
 | E3 actual billion-candidate full scan (one worker) | 3,208.827 ms median |
 | E3 sampled HWM, 10M–1B candidates | 16 KiB |
 | E3 paired E1 one-worker HWM at 1B | 1,312 KiB |
+| AI1 ternary matvec executable | 1,046 bytes |
+| AI1 peak measured single-thread AVX2 throughput | 28.491 billion terms/s |
+| AI1 largest 8,192 × 8,192 matrix, 16 evaluations | 38.824 ms median |
+| AI1 same-input safe Rust reference (same workload) | 425.268 ms median |
+| AI1 largest synthetic matrix packed weight storage | 16 MiB (2 bits per weight) |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -142,6 +147,10 @@ The restricted `stream_first_square(n, D)` profile fuses range, square, filter a
 cargo run --locked -p niyam-cli -- build-stream-machine examples/native_stream.nym 512
 cargo run --locked -p niyam-cli -- verify-stream-machine <bundle> 512
 ```
+
+## Native AI compute — experimental AI1
+
+The separate kernel profile `kernel ternary_matvec 4096 4096 1 auto` consumes two-bit packed ternary weights and signed i8 activations and produces exact i32 dot products. It emits a 1,046-byte standalone x86-64 ELF with scalar fallback and CPU/OS-checked AVX2 dispatch, without a linked runtime or model. The 8,192 × 8,192 synthetic matrix (16 MiB packed weights) performed 16 evaluations in 38.824 ms median; the same-input safe Rust reference took 425.268 ms. All output vectors matched. These are synthetic single-core dot-product measurements, not BitNet/llama.cpp comparisons or tokens/second. The concrete shape proof is axiom-free; eight generic signed arithmetic theorems currently use standard Lean axioms. CPU instructions, ABI and source lowering remain trusted. No full model inference yet. See [AI kernel specification](AI_KERNEL.md) and [benchmarks](BENCHMARKS.md).
 
 ## Proof-driven optimization roadmap
 

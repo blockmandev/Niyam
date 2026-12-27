@@ -159,3 +159,13 @@ It returns the square of the smallest positive root at most n whose
 square is divisible by D, or zero if none exists. Out-of-contract
 input is rejected. It admits no arbitrary stream expression, and
 ordinary DAG and other native profiles are unchanged. See NATIVE_STREAM.md.
+
+## Experimental AI1 kernel profile
+
+The separate ai-build/ai-verify source grammar is
+`kernel ternary_matvec ROWS COLS REPEATS scalar|avx2|auto`.
+It consumes a bounded binary signed i8 activation vector followed
+by two-bit packed ternary weights, producing i32 dot products.
+The shape and format are fixed; no general tensor types, arbitrary
+kernel syntax, model inference or strict native semantic proof
+are admitted. See AI_KERNEL.md for exact layout and contracts.

@@ -17,6 +17,12 @@ jobs:
           persist-credentials: false
       - name: Pinned Rust toolchain
         run: rustup toolchain install 1.101.0 --profile minimal --component clippy --component rustfmt
+      - name: Check AI1 native template source/bytes
+        run: |
+          as --64 crates/niyam-cli/src/ai/ternary.S -o "$RUNNER_TEMP/ternary.o"
+          readelf -r "$RUNNER_TEMP/ternary.o" | grep -q 'There are no relocations'
+          objcopy -O binary -j .text "$RUNNER_TEMP/ternary.o" "$RUNNER_TEMP/ternary.bin"
+          python3 -c 'import pathlib,sys; assert bytes.fromhex(pathlib.Path("crates/niyam-cli/src/ai/ternary.hex").read_text()) == pathlib.Path(sys.argv[1]).read_bytes()' "$RUNNER_TEMP/ternary.bin"
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -53,6 +59,9 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/FrameMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/HeapMachine.lean
           set -o pipefail
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/TernaryKernel.lean | tee "$RUNNER_TEMP/ternary-axioms.txt"
+          test "$(grep -c 'NiyamTernary.*depends on axioms:' "$RUNNER_TEMP/ternary-axioms.txt")" -eq 8
+          if grep 'depends on axioms:' "$RUNNER_TEMP/ternary-axioms.txt" | grep -vE 'depends on axioms: \[propext(, Classical.choice)?(, Quot.sound)?\]$'; then exit 1; fi
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/NativeStream.lean | tee "$RUNNER_TEMP/native-stream-axioms.txt"
           test "$(grep -c 'NiyamNativeStream.*does not depend on any axioms' "$RUNNER_TEMP/native-stream-axioms.txt")" -eq 14
           if grep 'NiyamNativeStream.*depends on axioms:' "$RUNNER_TEMP/native-stream-axioms.txt"; then exit 1; fi

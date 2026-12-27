@@ -108,3 +108,17 @@ After core, ownership and effects milestones, investigate a restricted determini
 ## v1.0 readiness (not scheduled)
 
 Versioned language compatibility policy; independent security review; clear runtime/dependency trust coverage; repeatable release pipeline, documented standard library and interop subset; reproducible proof/benchmark artifacts. Publish known limitations. No 100% security claim.
+
+## AI track — parallel to execution/scalability
+
+AI1: implemented direct native packed ternary matvec with single-core
+scalar/AVX2 CPU dispatch, source-bound concrete shape certificate,
+experimental signed arithmetic model, exact regeneration and reproducible
+same-input native/Rust kernel benchmark. See AI_KERNEL.md.
+AI2: verified SIMD correspondence, multicore and cache-aware scheduling,
+additional CPU kernels, direct external kernel comparison.
+AI3: quantized tensor primitives, normalization, attention, RoPE,
+bounded KV cache, tokenizer and model loading.
+AI4: real-model reference parity, actual tokens/s, RSS, and accuracy
+benchmarks; AI5: verified speculative decoding and hardware variants.
+No full model inference or quantum computation is implemented in AI1.

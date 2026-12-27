@@ -409,3 +409,14 @@ correspondence and an axiom-free universal source specification.
 The standalone ELF is regenerated exactly during verification.
 No runtime array, heap, allocator or scheduler. General DAG fusion,
 native synchronization and parallelism are pending. See NATIVE_STREAM.md.
+
+## AI1 — experimental native packed ternary matrix-vector
+
+Dedicated source kernel declaration, bounded metadata, two-bit
+packed matrix, signed i8 input and exact i32 output, scalar/AVX2
+dispatch and safe Rust reference. The direct ELF has no external
+runtime; verification regenerates the exact bytes and replays the
+abstract arithmetic/shape certificate. Standard Lean axioms are
+explicitly admitted in this isolated research model, not in strict
+native profiles. See AI_KERNEL.md for trust boundary and future
+full-inference work.
