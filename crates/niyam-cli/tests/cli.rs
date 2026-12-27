@@ -781,3 +781,146 @@ fn optimized_input_eliminates_only_proven_guards() {
         }
     }
 }
+
+#[test]
+fn rewritten_input_fails_closed_without_lean() {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/input_rewrite_identity.nym"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-input-rewrite", source, "512"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn rewritten_input_preserves_behavior_and_rejects_tampering() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-rewrite-test").unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let source = temp.path().join("test.nym");
+    for bad in [
+        "fn main(x: U64) -> U64 { (x + 1) * 0 }",
+        "fn main(x: U64) -> U64 { 0 * (x - 1) }",
+        "fn main(x: U64) -> U64 { (18446744073709551615 + 1) * 0 }",
+        "fn main(x: U64) -> U64 requires x <= 10 ensures result == 1 { x * 0 }",
+    ] {
+        fs::write(&source, bad).unwrap();
+        let out = call(&["build-input-rewrite", "test.nym", "512"]);
+        assert!(!out.status.success(), "{bad}");
+        assert!(out.stdout.is_empty());
+        assert!(!temp.path().join("target/niyam").exists());
+    }
+    let cases = [
+        (
+            include_str!("../../../examples/input_rewrite_identity.nym"),
+            vec![(0, 0), (41, 41), (u64::MAX, u64::MAX)],
+            vec![],
+        ),
+        (
+            include_str!("../../../examples/input_rewrite_fold.nym"),
+            vec![(0, 20), (41, 61), (100, 120)],
+            vec![101, u64::MAX],
+        ),
+        (
+            include_str!("../../../examples/input_rewrite_zero.nym"),
+            vec![(0, 0), (41, 0), (100, 0)],
+            vec![101, u64::MAX],
+        ),
+    ];
+    for (src, accepted, rejected) in cases {
+        fs::write(&source, src).unwrap();
+        let original = call(&["build-input-opt", "test.nym", "512"]);
+        assert!(
+            original.status.success(),
+            "{}",
+            String::from_utf8_lossy(&original.stderr)
+        );
+        let base = String::from_utf8(original.stdout).unwrap();
+        let base_path = temp.path().join(base.trim()).join("program");
+        let built = call(&["build-input-rewrite", "test.nym", "512"]);
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        let bundle = String::from_utf8(built.stdout).unwrap();
+        let bundle = bundle.trim();
+        let dir = temp.path().join(bundle);
+        let path = dir.join("program");
+        assert!(fs::metadata(&path).unwrap().len() < fs::metadata(&base_path).unwrap().len());
+        for (x, y) in accepted {
+            let a = Command::new(&base_path)
+                .arg(x.to_string())
+                .output()
+                .unwrap();
+            let b = Command::new(&path).arg(x.to_string()).output().unwrap();
+            assert!(a.status.success() && b.status.success());
+            assert_eq!(a.stdout, b.stdout);
+            assert_eq!(b.stdout, format!("{y}\n").as_bytes());
+        }
+        for x in rejected {
+            let out = Command::new(&path).arg(x.to_string()).output().unwrap();
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+        }
+        for args in [
+            vec![],
+            vec![""],
+            vec!["-1"],
+            vec!["1x"],
+            vec!["18446744073709551616"],
+            vec!["1", "2"],
+        ] {
+            let out = Command::new(&path).args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+        }
+        assert!(
+            call(&["verify-input-rewrite", bundle, "512"])
+                .status
+                .success()
+        );
+        if src.contains("1 * ((") {
+            assert!(!call(&["verify-input-opt", bundle, "512"]).status.success());
+            // Forge both the artifact and its recorded digest.
+            let manifest = dir.join("manifest.txt");
+            let original = fs::read_to_string(&manifest).unwrap();
+            fs::write(&path, b"#!/bin/sh\necho TAMPERED\n").unwrap();
+            let sum = Command::new("sha256sum").arg(&path).output().unwrap();
+            assert!(sum.status.success());
+            let hash = String::from_utf8(sum.stdout).unwrap();
+            let hash = hash.split_whitespace().next().unwrap();
+            let forged = original
+                .lines()
+                .map(|line| {
+                    if line.starts_with("program=") {
+                        format!("program={hash}\n")
+                    } else {
+                        format!("{line}\n")
+                    }
+                })
+                .collect::<String>();
+            fs::write(&manifest, forged).unwrap();
+            let denied = call(&["verify-input-rewrite", bundle, "512"]);
+            assert!(!denied.status.success());
+            assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
+        } else if src.contains("3 + 7") {
+            fs::write(dir.join("rewrite.lean"), b"forged").unwrap();
+            let denied = call(&["verify-input-rewrite", bundle, "512"]);
+            assert!(!denied.status.success());
+            assert!(String::from_utf8_lossy(&denied.stderr).contains("E_BUNDLE"));
+        }
+    }
+}

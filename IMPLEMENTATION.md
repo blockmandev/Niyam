@@ -273,3 +273,15 @@ guarded path, input parser and precondition checks remain intact. Separate
 versioned manifests and regenerated proof/ELF comparisons reject
 cross-profile substitution. No new dependencies or unsafe Rust.
 See INPUT_OPTIMIZATION.md and BENCHMARKS.md for scope and evidence.
+
+
+## M7.6 — proof-checked arithmetic rewrite
+
+A separate input-rewrite profile performs bottom-up checked constant
+folding and zero/one arithmetic simplification. The exact target tree
+and stack code are independently checked using 15 axiom-free generic
+lemmas and three generated theorems. The original source proof is
+required first, including discarded operands. The backend uses M7.5's
+unchecked body arithmetic only under the new universal theorem.
+Proofs are external and replay compares exact regenerated executable bytes.
+See INPUT_REWRITE.md and BENCHMARKS.md for scope and measured data.

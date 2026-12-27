@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.5 proof-driven arithmetic-check elimination prototype |
+| M7 — Verified compiler backend | M7.6 proof-checked arithmetic rewriting prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -213,6 +213,25 @@ guards. Proofs remain external, and verification regenerates identical
 bytes. One branch is removed per arithmetic operation; no measured speedup
 or universal native-code proof is claimed. See [M7.5](INPUT_OPTIMIZATION.md)
 and [benchmarks](BENCHMARKS.md).
+
+## Verified arithmetic rewriting — experimental M7.6
+
+A new opt-in profile simplifies arithmetic only after an independent
+axiom-free Lean certificate binds the original and rewritten trees,
+the exact stack code, equal results and no arithmetic carry/borrow.
+Constant folding and redundant zero/one operations are supported.
+The original source must pass verification before any rewrite, including
+multiplication by zero. The guarded input parser and preconditions remain.
+
+| Demonstration | Guarded | M7.5 | M7.6 |
+| --- | ---: | ---: | ---: |
+| Redundant identity arithmetic | 457 B | 427 B | 387 B |
+| Constant folding | 474 B | 450 B | 426 B |
+| Zero multiplication | 446 B | 434 B | 413 B |
+
+See [M7.6 design](INPUT_REWRITE.md) and [measured results](BENCHMARKS.md).
+Native admission guards, encoder and adapters remain trusted; no timing
+claim or universal native-code theorem is implied.
 
 ## Design principles
 

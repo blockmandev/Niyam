@@ -210,12 +210,19 @@ impl Encoder {
 }
 /// One decimal U64 argv argument under Linux x86-64 process-entry ABI.
 pub(crate) fn input_image(proof: &niyam_proof::CheckedInput) -> Result<Vec<u8>> {
-    input_image_inner(proof, false)
+    input_image_inner(proof, proof.body(), false)
 }
 pub(crate) fn optimized_input_image(proof: &niyam_proof::CheckedOptimizedInput) -> Result<Vec<u8>> {
-    input_image_inner(proof.input(), true)
+    input_image_inner(proof.input(), proof.input().body(), true)
 }
-fn input_image_inner(proof: &niyam_proof::CheckedInput, optimized: bool) -> Result<Vec<u8>> {
+pub(crate) fn rewritten_input_image(proof: &niyam_proof::CheckedRewrittenInput) -> Result<Vec<u8>> {
+    input_image_inner(proof.input(), proof.body(), true)
+}
+fn input_image_inner(
+    proof: &niyam_proof::CheckedInput,
+    body: &Code,
+    optimized: bool,
+) -> Result<Vec<u8>> {
     let mut enc = Encoder::default();
     // argc must equal two (program name plus exactly one argument).
     enc.emit(&[0x48, 0x83, 0x3c, 0x24, 2]);
@@ -248,9 +255,9 @@ fn input_image_inner(proof: &niyam_proof::CheckedInput, optimized: bool) -> Resu
         enc.fault_if(0x84);
     }
     if optimized {
-        enc.lower_proven_body(proof.body())?;
+        enc.lower_proven_body(body)?;
     } else {
-        enc.lower(proof.body())?;
+        enc.lower(body)?;
     }
     // Remove the original parameter while preserving the result.
     enc.lower(&Code::DropBelow(1))?;

@@ -41,3 +41,11 @@ and unchecked abstract word evaluation, including false carry/borrow at
 every operation. The generated optimized_ok theorem binds the exact
 structured body under the universal source precondition. Native admission
 guards and encoding remain trusted; see INPUT_OPTIMIZATION.md.
+
+
+InputRewrite.lean follows the InputOptimize model. Fifteen generic
+axiom-free lemmas implement a compositional successful-evaluation
+preservation relation. The generated rewrite_ok, rewrite_compile and
+rewritten_ok theorems bind the source, rewritten tree, emitted stack
+body, abstract word result/no-carry flag and original postcondition.
+Faulty original source must be rejected before rewriting. See INPUT_REWRITE.md.

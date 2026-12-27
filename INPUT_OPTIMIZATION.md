@@ -41,3 +41,8 @@ One fewer conditional instruction per arithmetic operation is a static
 instruction-count result, not a measured speedup.
 
 Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/input-opt-size.sh`.
+
+
+M7.6 is available as a separate `build-input-rewrite` profile that checks
+arithmetic tree rewriting before lowering. M7.5 remains unchanged.
+See INPUT_REWRITE.md.
