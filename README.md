@@ -10,6 +10,18 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI3 — five-trit SIMD research (standalone benchmark)
+
+The experimental AVX-512 VBMI/VNNI register lookup uses the reflection
+law of base-3 packed codes. On a shared AMD EPYC x86-64 host, 63 timed
+launches matched the independent expected outputs. The largest synthetic
+matrix used 19.97% fewer weight bytes than two-bit packing and the
+five-trit SIMD prototype was 4.06× faster than its same-run scalar
+counterpart (99.963 ms vs 405.960 ms); the native two-bit AVX2 kernel
+was approximately tied (99.914 ms). No full-model or BitNet comparison,
+no production backend change. See [AI3 research](AI_SIMD.md) and
+[AI2 packing experiments](AI_RESEARCH.md).
+
 ## Verified implementation results — IO1
 
 Local IO1 candidate: **56/56 standard Rust test functions passed**, formatting and Clippy passed. **33 generic axiom-free Lean I/O theorems** plus six generated certificate theorems bind actual compact ELF bytes to decoded U64 parser and printer models, including printer digit-loop instruction reachability. No binary growth. New build-stage and bundle regressions reject printer/parser mutations and forged I/O certificates. Full IO1 CI pending.
