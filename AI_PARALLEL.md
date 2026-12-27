@@ -38,9 +38,9 @@ No proof of OS scheduling, Rust compilation, or SIMD instructions.
 
 Append TernaryParallel.lean to ExecutionGraph.lean so the
 previous E2 partition and acyclicity theorems are reused.
-Nine theorem reports: three axiom-free (rank, acyclicity,
-bounded partition multiplication) and six with propext only
-(row coverage/uniqueness, monotonic byte offsets, disjoint bytes,
+Nine theorem reports: four axiom-free (rank, acyclicity,
+monotonic byte offsets, bounded partition multiplication) and five
+with propext only (row coverage/uniqueness, disjoint bytes,
 commuting non-overlapping writes, pointwise exact join conditional
 on each row contract). No sorryAx, Quot.sound or Classical.choice.
 This models the specialized fork/join schedule, not source-to-ISA
