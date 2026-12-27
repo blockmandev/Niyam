@@ -10,6 +10,17 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI6 — shared-weight multicore matvec research (standalone benchmark)
+
+Static fork/join row partitions reuse the E2 partition model, share
+encoded weights and activation preparation, and write disjoint outputs.
+On synthetic 8,192 × 8,192 inputs, 80/80 reference vectors matched.
+Best dense scaling reached 2.525× at eight workers and best clustered
+group-mask scaling 2.123× at four. Eight-worker peak RSS was 160–168
+KiB higher than one worker (same encoded input). Three axiom-free and
+six propext-only mathematical theorems passed. Specialized benchmark,
+not arbitrary DAG scheduling or complete inference. See [AI6 research](AI_PARALLEL.md).
+
 ## AI5 — lossless sparse ternary research (standalone benchmark)
 
 Group-occupancy masks omit all-zero five-trit bytes and skip entire
