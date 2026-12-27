@@ -924,3 +924,147 @@ fn rewritten_input_preserves_behavior_and_rejects_tampering() {
         }
     }
 }
+
+#[test]
+fn compact_input_fails_closed_without_lean() {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/input_add.nym");
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["build-input-compact", source, "512"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn compact_input_proof_replay_and_tamper_rejection() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-compact-test").unwrap();
+    let call = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let source = temp.path().join("test.nym");
+    fs::write(&source, "fn main(x: U64) -> U64 { (x + 1) * 0 }").unwrap();
+    assert!(
+        !call(&["build-input-compact", "test.nym", "512"])
+            .status
+            .success()
+    );
+    assert!(!temp.path().join("target/niyam").exists());
+    fs::write(&source, include_str!("../../../examples/input_add.nym")).unwrap();
+    let built = call(&["build-input-compact", "test.nym", "333"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let bundle = String::from_utf8(built.stdout).unwrap();
+    let bundle = bundle.trim();
+    let dir = temp.path().join(bundle);
+    let path = dir.join("program");
+    let original = fs::read(&path).unwrap();
+    assert_eq!(original.len(), 333);
+    for (x, y) in [(0, 1), (41, 42), (u64::MAX - 1, u64::MAX)] {
+        let out = Command::new(&path).arg(x.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{y}\n").as_bytes());
+    }
+    for args in [
+        vec!["18446744073709551615"],
+        vec!["18446744073709551616"],
+        vec!["-1"],
+        vec![],
+        vec!["1", "2"],
+    ] {
+        let out = Command::new(&path).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    assert!(
+        call(&["verify-input-compact", bundle, "333"])
+            .status
+            .success()
+    );
+    assert!(
+        !call(&["verify-input-compact", bundle, "332"])
+            .status
+            .success()
+    );
+    assert!(
+        !call(&["verify-input-rewrite", bundle, "333"])
+            .status
+            .success()
+    );
+    let certificate = dir.join("compact.lean");
+    let proof = fs::read(&certificate).unwrap();
+    fs::write(&certificate, b"tampered").unwrap();
+    assert!(
+        !call(&["verify-input-compact", bundle, "333"])
+            .status
+            .success()
+    );
+    fs::write(&certificate, proof).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let recorded = fs::read_to_string(&manifest).unwrap();
+    fs::write(&path, b"#!/bin/sh\necho TAMPERED\n").unwrap();
+    let sum = Command::new("sha256sum").arg(&path).output().unwrap();
+    assert!(sum.status.success());
+    let hash = String::from_utf8(sum.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = recorded
+        .lines()
+        .map(|line| {
+            if line.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect::<String>();
+    fs::write(&manifest, forged).unwrap();
+    let denied = call(&["verify-input-compact", bundle, "333"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
+    fs::write(&path, original).unwrap();
+    fs::write(&manifest, recorded).unwrap();
+    assert!(
+        call(&["verify-input-compact", bundle, "333"])
+            .status
+            .success()
+    );
+}
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn compact_input_nested_register_spill() {
+    use std::fs;
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-compact-spill").unwrap();
+    fs::write(
+        temp.path().join("test.nym"),
+        "fn main(x: U64) -> U64 requires x <= 100 { (x + 1) * (x + 2) }",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .args(["build-input-compact", "test.nym", "512"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bundle = String::from_utf8(out.stdout).unwrap();
+    let path = temp.path().join(bundle.trim()).join("program");
+    for x in [0, 41, 100] {
+        let got = Command::new(&path).arg(x.to_string()).output().unwrap();
+        assert!(got.status.success());
+        assert_eq!(got.stdout, format!("{}\n", (x + 1) * (x + 2)).as_bytes());
+    }
+}

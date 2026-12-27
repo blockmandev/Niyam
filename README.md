@@ -71,7 +71,7 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 | M4 — Effects, capabilities and security | Planned |
 | M5 — Deterministic concurrency | Planned |
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
-| M7 — Verified compiler backend | M7.6 proof-checked arithmetic rewriting prototype |
+| M7 — Verified compiler backend | M7.7 compact proof-checked abstract selection prototype |
 
 **Next ownership milestone:** M2.2 — connect the ownership model to real memory operations, integrate ownership into functions, and establish cleanup across branches and error paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 
@@ -232,6 +232,28 @@ multiplication by zero. The guarded input parser and preconditions remain.
 See [M7.6 design](INPUT_REWRITE.md) and [measured results](BENCHMARKS.md).
 Native admission guards, encoder and adapters remain trusted; no timing
 claim or universal native-code theorem is implied.
+
+## Compact native instruction selection — experimental M7.7
+
+The compact profile checks an abstract register-selection plan with
+Lean and emits smaller Linux x86-64 executables. It uses register
+arithmetic, compact immediates and branches, and minimal native argument
+parsing/decimal output. Input validation and unsigned bounds remain
+enabled; the native encoder and adapters are still trusted.
+
+| Runtime program | M7.6 | M7.7 |
+| --- | ---: | ---: |
+| Add one | 435 B | 333 B |
+| Square | 440 B | 336 B |
+| Subtract and multiply | 465 B | 343 B |
+| Identity arithmetic | 387 B | 317 B |
+| Constant folding | 426 B | 333 B |
+| Zero multiplication | 413 B | 325 B |
+
+The actual runtime argument is parsed, calculated and printed; no linked
+language runtime or proof engine. See [compact backend](INPUT_COMPACT.md)
+and [benchmarks](BENCHMARKS.md). No general native-code verification or
+measured speedup is claimed.
 
 ## Design principles
 

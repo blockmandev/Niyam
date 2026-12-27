@@ -190,3 +190,26 @@ These deliberately redundant fixtures demonstrate the optimization, not
 a claim of general native application size or a measured speedup.
 Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/input-rewrite-size.sh`.
 [Raw SHA-256 and output results](benchmarks/input-rewrite-size-linux-x86_64.tsv).
+
+## M7.7 — compact native instruction selection
+
+Measured local Linux x86-64 with Rust 1.101.0 and Lean 4.19.0. All twelve
+artifacts built, replay-verified and executed at both inputs 41 and 100,
+with identical expected output from the two profiles.
+
+| Runtime program | M7.6 | M7.7 | Reduction |
+| --- | ---: | ---: | ---: |
+| Add one | 435 B | 333 B | 23.45% |
+| Square | 440 B | 336 B | 23.64% |
+| Subtract and multiply | 465 B | 343 B | 26.24% |
+| Identity arithmetic | 387 B | 317 B | 18.09% |
+| Constant folding | 426 B | 333 B | 21.83% |
+| Zero multiplication | 413 B | 325 B | 21.31% |
+
+The full 176-byte ELF/header structure with non-executable stack remains.
+Register/short-immediate instruction selection and shorter native
+argument parsing/output/exit routines account for the reduction. All
+source admission guards are retained. No timing measurement or general
+application-size claim is made. Reproduce:
+`NIYAM_LEAN=/path/to/lean bash benchmarks/input-compact-size.sh`.
+[Raw hashes and outputs](benchmarks/input-compact-size-linux-x86_64.tsv).

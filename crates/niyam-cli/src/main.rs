@@ -1,3 +1,4 @@
+mod compact;
 mod input;
 mod native;
 mod native_checked;
@@ -14,16 +15,32 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
             || cmd == "verify-input-opt"
             || cmd == "build-input-rewrite"
             || cmd == "verify-input-rewrite"
+            || cmd == "build-input-compact"
+            || cmd == "verify-input-compact"
     }) {
         if args.len() != 3 {
             return Err(
-                "E_USAGE: niyam build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes>"
+                "E_USAGE: niyam build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes>"
                     .into(),
             );
         }
         let path = Path::new(&args[1]);
         let budget = tiny::budget(&args[2])?;
-        if args[0] == "verify-input-rewrite" {
+        if args[0] == "verify-input-compact" {
+            input::verify_compact(path, budget)?;
+            eprintln!(
+                "PASS: universal source, rewrite, selected abstract word plan and size proofs; exact regenerated compact ELF; encoder and admission/I/O adapters trusted"
+            );
+        } else if args[0] == "build-input-compact" {
+            let source = native::read_source(path, 65_536)?;
+            let proof = niyam_proof::check_compact_input(&source)?;
+            let bundle = input::build_compact(&proof, budget)?;
+            eprintln!(
+                "PASS: universal source, rewrite, selected abstract word plan and size proofs; encoder and admission/I/O adapters trusted: {} bytes",
+                std::fs::metadata(bundle.join("program"))?.len()
+            );
+            println!("{}", bundle.display());
+        } else if args[0] == "verify-input-rewrite" {
             input::verify_rewritten(path, budget)?;
             eprintln!(
                 "PASS: universal source, arithmetic rewrite, stack-body, no-carry and size proofs; exact regenerated ELF; admission guards, adapters and encoder trusted"
@@ -124,7 +141,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.len() != 2 {
-        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
+        return Err("E_USAGE: niyam eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
     }
     let path = Path::new(&args[1]);
     if args[0] == "verify" {

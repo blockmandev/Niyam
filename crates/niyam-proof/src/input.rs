@@ -292,6 +292,7 @@ end NiyamInputOptimizationGenerated
 // rewrite. Neither the rewritten tree nor its stack body is publicly mutable.
 pub struct CheckedRewrittenInput {
     input: CheckedInput,
+    tree: Tree,
     body: Code,
     text: String,
 }
@@ -386,7 +387,131 @@ end NiyamInputRewriteGenerated
             "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
         ],
     )?;
-    Ok(CheckedRewrittenInput { input, body, text })
+    Ok(CheckedRewrittenInput {
+        input,
+        tree,
+        body,
+        text,
+    })
+}
+
+// Register-selection plan proposed by Rust and bound to the exact rewritten
+// tree by an axiom-free Lean theorem. The actual machine encoder is trusted.
+pub enum CompactPlan {
+    Input,
+    Literal(u64),
+    Immediate(Op, Box<CompactPlan>, u64),
+    InputRight(Op, Box<CompactPlan>),
+    Binary(Op, Box<CompactPlan>, Box<CompactPlan>),
+}
+impl CompactPlan {
+    fn select(tree: &Tree) -> Self {
+        match tree {
+            Tree::Input => Self::Input,
+            Tree::Num(n) => Self::Literal(*n),
+            Tree::Binary(op, a, b) => match b.as_ref() {
+                Tree::Num(n) => Self::Immediate(*op, Box::new(Self::select(a)), *n),
+                Tree::Input => Self::InputRight(*op, Box::new(Self::select(a))),
+                _ => Self::Binary(*op, Box::new(Self::select(a)), Box::new(Self::select(b))),
+            },
+        }
+    }
+    fn lean(&self) -> String {
+        match self {
+            Self::Input => ".input".into(),
+            Self::Literal(n) => format!("(.literal {n})"),
+            Self::Immediate(o, a, n) => {
+                format!("(.immediate .{} {} {n})", super::op_name(*o), a.lean())
+            }
+            Self::InputRight(o, a) => format!("(.inputRight .{} {})", super::op_name(*o), a.lean()),
+            Self::Binary(o, a, b) => format!(
+                "(.binary .{} {} {})",
+                super::op_name(*o),
+                a.lean(),
+                b.lean()
+            ),
+        }
+    }
+}
+pub struct CheckedCompactInput {
+    rewritten: CheckedRewrittenInput,
+    plan: CompactPlan,
+    text: String,
+}
+impl CheckedCompactInput {
+    pub fn input(&self) -> &CheckedInput {
+        self.rewritten.input()
+    }
+    pub fn plan(&self) -> &CompactPlan {
+        &self.plan
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+pub fn check_compact_input(source: &str) -> Result<CheckedCompactInput, Diagnostic> {
+    let rewritten = check_rewritten_input(source)?;
+    let plan = CompactPlan::select(&rewritten.tree);
+    let plan_text = plan.lean();
+    let text = format!(
+        r#"{}
+{}
+namespace NiyamInputCompactGenerated
+open Niyam NiyamInputGenerated NiyamInputRewriteGenerated NiyamInputCompact
+set_option maxRecDepth 2048
+set_option maxHeartbeats 400000
+def selectedPlan : Plan := {plan_text}
+theorem selected_expand : expand selectedPlan = rewrittenTree := rfl
+theorem selected_ok (a : Fin limit)
+    (hp : specEval [.num a.val] helper0_pre = .ok (.boolean true)) :
+    ∃ n : Fin limit,
+      NiyamRuntime.run inputCode [.num a] = .ok [.num n, .num a] ∧
+      NiyamRuntime.run rewrittenCode [.num a] = .ok [.num n, .num a] ∧
+      NiyamInputCompact.evaluate selectedPlan a.val = (n.val, true) ∧
+      specEval [.num n.val, .num a.val] helper0_post = .ok (.boolean true) := by
+  obtain ⟨n, hn, post⟩ := (helper0_ok a).2.2.2.2 hp
+  have original : evalIn [.num a] (NiyamInput.source inputTree) = .ok (.num n) := by rw [input_source]; exact hn
+  have rewritten := rewrite_ok a n original
+  have hc := NiyamInput.compile_correct inputTree [] (.num a) (.num n) original
+  change NiyamRuntime.run (NiyamInput.compile inputTree 0) [.num a] = .ok [.num n, .num a] at hc
+  rw [input_compile] at hc
+  have hr := NiyamInput.compile_correct rewrittenTree [] (.num a) (.num n) rewritten
+  change NiyamRuntime.run (NiyamInput.compile rewrittenTree 0) [.num a] = .ok [.num n, .num a] at hr
+  rw [rewrite_compile] at hr
+  have selected : evalIn [.num a] (NiyamInput.source (expand selectedPlan)) = .ok (.num n) := by
+    rw [selected_expand]
+    exact rewritten
+  exact ⟨n, hc, hr, selection_correct selectedPlan a n selected, post⟩
+#print axioms selected_expand
+#print axioms selected_ok
+end NiyamInputCompactGenerated
+"#,
+        rewritten.text(),
+        include_str!("../../../proofs/InputCompact.lean")
+    );
+    if text.len() > 524_288 {
+        return Err(err("E_LIMIT", "generated compact proof exceeds size limit"));
+    }
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_reports(
+        &text,
+        &lean,
+        &[
+            "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
+            "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
+            "'NiyamInputCompact.literal_correct' does not depend on any axioms",
+            "'NiyamInputCompact.input_correct' does not depend on any axioms",
+            "'NiyamInputCompact.combine_correct' does not depend on any axioms",
+            "'NiyamInputCompact.selection_correct' does not depend on any axioms",
+            "'NiyamInputCompactGenerated.selected_expand' does not depend on any axioms",
+            "'NiyamInputCompactGenerated.selected_ok' does not depend on any axioms",
+        ],
+    )?;
+    Ok(CheckedCompactInput {
+        rewritten,
+        plan,
+        text,
+    })
 }
 
 #[cfg(test)]
@@ -415,6 +540,34 @@ mod rewrite_tests {
                 &mutated,
                 &lean,
                 &["'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms"]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn compact_kernel_rejects_wrong_selected_plan() {
+        let checked =
+            check_compact_input("fn main(x: U64) -> U64 requires x <= 10 { x + 2 }").unwrap();
+        let mutated = checked
+            .text()
+            .lines()
+            .map(|line| {
+                if line.starts_with("def selectedPlan :") {
+                    "def selectedPlan : Plan := .input"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        assert!(
+            check_reports(
+                &mutated,
+                &lean,
+                &["'NiyamInputCompactGenerated.selected_ok' does not depend on any axioms"]
             )
             .is_err()
         );
