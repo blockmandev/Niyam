@@ -68,6 +68,8 @@ Define lower IR and target machine semantics. Prove transformations or translati
 
 - M8.4: experimental independently decoded instruction-level model and finite step correspondence for ranked while/nested countdown cores. Proves returned count, modeled word arithmetic safety, backward branches and RSP preservation. See WHILE_MACHINE.md. Full ISA conformance, wrapper stack/memory safety and other native profiles remain open.
 
+- M8.5: experimental decoded native stack core with 16-byte owned frame, two initialized aligned U64 slots, exact byte decoding, per-access bounds and cleanup on both branch paths. See STACK_MACHINE.md. Native heap, arbitrary pointers/spills and wrapper stack safety remain open.
+
 ## Future application target — blockchain and contracts (not scheduled)
 
 After core, ownership and effects milestones, investigate a restricted deterministic execution profile/VM. Specify canonical transaction encoding, state transitions, fixed-width precision, linear asset ownership, deterministic gas and storage accounting, explicit ordered environment events, and contract deployment/upgrade semantics. All validators must use the same versioned state-transition rules. Foreign code and host calls must not introduce nondeterminism or uncontrolled authority. Verify financial invariants against stated specifications; protocol consensus, crypto, network availability and economic security need separate models and review. No blockchain or token implementation is part of M1.

@@ -396,3 +396,20 @@ Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/while-machine-size.sh`.
 [Raw sizes, hashes and outputs](benchmarks/while-machine-size-linux-x86_64.tsv).
 No runtime speed change is inferred; executables are byte-identical.
 Proof bundle, compiler and verifier sizes are excluded.
+
+## M8.5 — decoded bounded stack-memory core
+
+Measured locally on Linux x86-64 with pinned Rust 1.101.0 and Lean
+4.19.0. Both examples replay-verify under 512 bytes.
+
+| Source | ELF bytes | Core bytes | Modeled live frame bytes | Input 0 | Input 49 | Largest input | Output at largest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two locals, conditional return | 374 | 49 | 16 | 3 | 52 | 10,000,000 | 10,000,000 |
+| U64 boundary | 372 | 49 | 16 | 0 | 50 | 18,446,744,073,709,551,614 | 18,446,744,073,709,551,615 |
+
+Reproduce with `NIYAM_LEAN=/path/to/lean bash benchmarks/stack-machine-size.sh`.
+[Raw sizes, hashes and outputs](benchmarks/stack-machine-size-linux-x86_64.tsv).
+The owned calculation frame is 16 bytes, not total process memory.
+Separate proof artifacts and compiler/verifier sizes are excluded.
+The workloads differ from M8.4, so no speed or size superiority is
+inferred. Wrapper and stack backing remain trusted.

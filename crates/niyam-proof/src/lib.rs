@@ -8,10 +8,12 @@ mod custom_loop;
 mod input;
 mod input_loop;
 mod pair_loop;
+mod stack_machine;
 mod while_loop;
 pub use custom_loop::{CheckedCustomLoop, LoopStep, LoopTree, check_custom_loop};
 pub use input_loop::{CheckedLoop, LoopPlan, check_loop};
 pub use pair_loop::{CheckedPairLoop, PairAction, PairSide, PairStep, check_pair_loop};
+pub use stack_machine::{CheckedStack, StackPlan, StackSlot, check_stack};
 pub use while_loop::{CheckedWhile, check_while};
 mod memory;
 pub use input::{

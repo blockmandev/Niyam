@@ -95,3 +95,10 @@ RSP preservation. Generated exact_machine_decode and machine_program_ok
 bind the actual byte list to the instruction-map proof. The hand-written
 subset semantics, region boundaries, source bridge and platform adapters
 are still trusted. See WHILE_MACHINE.md.
+
+StackMachine.lean independently decodes the 49-byte calculation region
+and contains 16 axiom-free generic named theorems proving live frame
+access, per-access alignment/bounds/initialization, finite safe trace,
+result and frame release. Generated exact_stack_decode and
+stack_machine_ok bind actual bytes to the source plan. Stack backing,
+CPU conformance and wrapper adapters remain trusted. See STACK_MACHINE.md.

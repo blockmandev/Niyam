@@ -3,8 +3,9 @@
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CheckedWhile,
-    CompactPlan, LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep, runtime::Code,
+    CheckedCompactInput, CheckedCustomLoop, CheckedLoop, CheckedPairLoop, CheckedStack,
+    CheckedWhile, CompactPlan, LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep,
+    StackPlan, StackSlot, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -502,6 +503,47 @@ fn while_plan_image(
     Ok((m.write_u64()?, range))
 }
 
+/// Native M8.5 calculation region: allocate two stack slots, initialize,
+/// load both branches, and share one release. The exact bytes are checked
+/// independently by Lean; the surrounding adapters are not in this region.
+pub(crate) fn stack_image(proof: &CheckedStack) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    stack_plan_image(proof.plan())
+}
+fn stack_plan_image(p: StackPlan) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(p.limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    m.emit(&[0x48, 0x83, 0xec, 16]); // sub rsp,16
+    m.emit(&[0x48, 0x89, 0x44, 0x24, StackSlot::First.offset()]);
+    m.emit(&[0x48, 0x05]);
+    m.emit(&u32::try_from(p.increment)?.to_le_bytes());
+    m.emit(&[0x48, 0x89, 0x44, 0x24, StackSlot::Second.offset()]);
+    m.emit(&[0x48, 0x8b, 0x44, 0x24, p.guard.offset()]);
+    m.emit(&[0x48, 0x3d]);
+    m.emit(&u32::try_from(p.pivot)?.to_le_bytes());
+    let otherwise = m.short(0x73); // unsigned JAE
+    m.emit(&[0x48, 0x8b, 0x44, 0x24, p.then_slot.offset()]);
+    let join = m.short(0xeb);
+    m.patch_short(otherwise, m.pos())?;
+    m.emit(&[0x48, 0x8b, 0x44, 0x24, p.else_slot.offset()]);
+    m.patch_short(join, m.pos())?;
+    m.emit(&[0x48, 0x83, 0xc4, 16]); // add rsp,16
+    let end = m.pos();
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -706,6 +748,41 @@ mod tests {
             install(&path, &image);
             for n in 0..=100 {
                 run(&path, n, n.div_ceil(k * b));
+            }
+        }
+    }
+
+    #[test]
+    fn stack_locals_native_boundaries() {
+        let tmp = Scratch::create(&std::env::temp_dir(), "niyam-stack-native").unwrap();
+        let path = tmp.path().join("program");
+        for guard in [StackSlot::First, StackSlot::Second] {
+            for then_slot in [StackSlot::First, StackSlot::Second] {
+                for else_slot in [StackSlot::First, StackSlot::Second] {
+                    let p = StackPlan {
+                        limit: u64::MAX - 1,
+                        increment: 1,
+                        pivot: 10,
+                        guard,
+                        then_slot,
+                        else_slot,
+                    };
+                    let (image, region) = stack_plan_image(p).unwrap();
+                    assert_eq!(region.len(), 49);
+                    install(&path, &image);
+                    for n in [0, 1, 8, 9, 10, 11, u64::MAX - 1] {
+                        let val = |s| if s == StackSlot::First { n } else { n + 1 };
+                        run(
+                            &path,
+                            n,
+                            val(if val(guard) < 10 {
+                                then_slot
+                            } else {
+                                else_slot
+                            }),
+                        );
+                    }
+                }
             }
         }
     }
