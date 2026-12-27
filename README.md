@@ -10,6 +10,19 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI7 — hardware-aware kernel selection (standalone benchmark)
+
+The bounded tuner checks CPU features, exact encoded-weight size, and
+sample outputs against scalar arithmetic, then selects the lowest
+median measured candidate. On 4,096 × 4,096 synthetic weights,
+93/93 full reference comparisons and 9/9 kernel tests passed.
+Clustered group masking used 76.73% fewer weight bytes than pack5.
+Seven abstract Lean selection theorems passed (one axiom-free; six
+using only propext and/or Quot.sound). Cold tuning was slower than
+fixed execution and underestimated the benefit of extra workers;
+**not enabled by default**. No external BitNet comparison.
+See [AI7 research and raw results](AI_TUNING.md).
+
 ## AI6 — shared-weight multicore matvec research (standalone benchmark)
 
 Static fork/join row partitions reuse the E2 partition model, share
