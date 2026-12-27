@@ -31,6 +31,7 @@ mod native_stream;
 pub use native_bytes::check_native_bytes;
 pub use native_stream::{CheckedNativeStream, check_native_stream};
 pub mod runtime;
+mod ternary;
 mod universal;
 pub use memory::check_memory_source;
 use std::{
@@ -40,6 +41,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
+pub use ternary::check_ternary_shape;
 
 const MODEL: &str = include_str!("../../../proofs/Core.lean");
 const LEAN_VERSION: &str = "version 4.19.0,";

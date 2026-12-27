@@ -1,0 +1,76 @@
+kind	rows	cols	repeats	implementation	trial	value	unit	detail
+size	1024	4096	16	scalar	1	1046	bytes	verified ELF
+size	1024	4096	16	avx2	1	1046	bytes	verified ELF
+size	1024	4096	16	auto	1	1046	bytes	verified ELF
+match	1024	4096	16	auto	1	2db37accdebf94160889056c1cf79a32cf993c6dca924ac1fd80c80c961532f7	sha256	full vector agrees
+time	1024	4096	16	scalar	1	53.553	ms	launch-to-exit
+time	1024	4096	16	avx2	1	6.263	ms	launch-to-exit
+time	1024	4096	16	rust-reference	1	26.838	ms	launch-to-exit
+time	1024	4096	16	scalar	2	65.476	ms	launch-to-exit
+time	1024	4096	16	avx2	2	2.978	ms	launch-to-exit
+time	1024	4096	16	rust-reference	2	38.574	ms	launch-to-exit
+time	1024	4096	16	scalar	3	55.346	ms	launch-to-exit
+time	1024	4096	16	avx2	3	3.559	ms	launch-to-exit
+time	1024	4096	16	rust-reference	3	25.128	ms	launch-to-exit
+median	1024	4096	16	scalar	3	55.346	ms	three trials
+throughput	1024	4096	16	scalar	3	1.213	Gterms/s	ternary dot terms not tokens
+median	1024	4096	16	avx2	3	3.559	ms	three trials
+throughput	1024	4096	16	avx2	3	18.855	Gterms/s	ternary dot terms not tokens
+median	1024	4096	16	rust-reference	3	26.838	ms	three trials
+throughput	1024	4096	16	rust-reference	3	2.501	Gterms/s	ternary dot terms not tokens
+VmHWM	1024	4096	16	scalar	1	1048	KiB	55 samples; 1ms interval
+VmSize	1024	4096	16	scalar	1	1204	KiB	55 samples; 1ms interval
+VmHWM	1024	4096	16	avx2	1	1048	KiB	3 samples; 1ms interval
+VmSize	1024	4096	16	avx2	1	1204	KiB	3 samples; 1ms interval
+VmHWM	1024	4096	16	rust-reference	1	2576	KiB	28 samples; 1ms interval
+VmSize	1024	4096	16	rust-reference	1	6088	KiB	28 samples; 1ms interval
+size	4096	4096	16	scalar	1	1046	bytes	verified ELF
+size	4096	4096	16	avx2	1	1046	bytes	verified ELF
+size	4096	4096	16	auto	1	1046	bytes	verified ELF
+match	4096	4096	16	auto	1	584198160b98a76181bb6b471b9924fb87422a6b36dd29a8657eaa39622f5e89	sha256	full vector agrees
+time	4096	4096	16	scalar	1	251.378	ms	launch-to-exit
+time	4096	4096	16	avx2	1	8.364	ms	launch-to-exit
+time	4096	4096	16	rust-reference	1	118.084	ms	launch-to-exit
+time	4096	4096	16	scalar	2	252.286	ms	launch-to-exit
+time	4096	4096	16	avx2	2	11.422	ms	launch-to-exit
+time	4096	4096	16	rust-reference	2	91.018	ms	launch-to-exit
+time	4096	4096	16	scalar	3	218.288	ms	launch-to-exit
+time	4096	4096	16	avx2	3	9.422	ms	launch-to-exit
+time	4096	4096	16	rust-reference	3	91.762	ms	launch-to-exit
+median	4096	4096	16	scalar	3	251.378	ms	three trials
+throughput	4096	4096	16	scalar	3	1.068	Gterms/s	ternary dot terms not tokens
+median	4096	4096	16	avx2	3	9.422	ms	three trials
+throughput	4096	4096	16	avx2	3	28.491	Gterms/s	ternary dot terms not tokens
+median	4096	4096	16	rust-reference	3	91.762	ms	three trials
+throughput	4096	4096	16	rust-reference	3	2.925	Gterms/s	ternary dot terms not tokens
+VmHWM	4096	4096	16	scalar	1	4132	KiB	223 samples; 1ms interval
+VmSize	4096	4096	16	scalar	1	4288	KiB	223 samples; 1ms interval
+VmHWM	4096	4096	16	avx2	1	4136	KiB	8 samples; 1ms interval
+VmSize	4096	4096	16	avx2	1	4288	KiB	8 samples; 1ms interval
+VmHWM	4096	4096	16	rust-reference	1	5680	KiB	100 samples; 1ms interval
+VmSize	4096	4096	16	rust-reference	1	12232	KiB	100 samples; 1ms interval
+size	8192	8192	16	scalar	1	1046	bytes	verified ELF
+size	8192	8192	16	avx2	1	1046	bytes	verified ELF
+size	8192	8192	16	auto	1	1046	bytes	verified ELF
+match	8192	8192	16	auto	1	598c21591ae3e1bbfc0f4c8ad0828ec474517b67818ffa1c5a7fe5c3d45edd5a	sha256	full vector agrees
+time	8192	8192	16	scalar	1	898.918	ms	launch-to-exit
+time	8192	8192	16	avx2	1	38.824	ms	launch-to-exit
+time	8192	8192	16	rust-reference	1	425.268	ms	launch-to-exit
+time	8192	8192	16	scalar	2	947.035	ms	launch-to-exit
+time	8192	8192	16	avx2	2	31.526	ms	launch-to-exit
+time	8192	8192	16	rust-reference	2	469.696	ms	launch-to-exit
+time	8192	8192	16	scalar	3	876.589	ms	launch-to-exit
+time	8192	8192	16	avx2	3	68.815	ms	launch-to-exit
+time	8192	8192	16	rust-reference	3	365.787	ms	launch-to-exit
+median	8192	8192	16	scalar	3	898.918	ms	three trials
+throughput	8192	8192	16	scalar	3	1.194	Gterms/s	ternary dot terms not tokens
+median	8192	8192	16	avx2	3	38.824	ms	three trials
+throughput	8192	8192	16	avx2	3	27.657	Gterms/s	ternary dot terms not tokens
+median	8192	8192	16	rust-reference	3	425.268	ms	three trials
+throughput	8192	8192	16	rust-reference	3	2.525	Gterms/s	ternary dot terms not tokens
+VmHWM	8192	8192	16	scalar	1	16440	KiB	889 samples; 1ms interval
+VmSize	8192	8192	16	scalar	1	16596	KiB	889 samples; 1ms interval
+VmHWM	8192	8192	16	avx2	1	16444	KiB	35 samples; 1ms interval
+VmSize	8192	8192	16	avx2	1	16596	KiB	35 samples; 1ms interval
+VmHWM	8192	8192	16	rust-reference	1	17876	KiB	365 samples; 1ms interval
+VmSize	8192	8192	16	rust-reference	1	36808	KiB	365 samples; 1ms interval

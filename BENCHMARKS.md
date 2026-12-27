@@ -591,3 +591,47 @@ cargo build --release --locked -p niyam-cli
 NIYAM_LEAN=/path/to/lean python3 benchmarks/native-stream.py target/release/niyam
 ```
 Raw data: benchmarks/native-stream-linux-x86_64.tsv.
+
+## AI1 — packed ternary matrix-vector kernel
+
+Linux x86-64, AMD EPYC 9V74, Rust 1.101.0, Lean 4.19.0. Same
+deterministic synthetic packed weights and signed i8 activations for
+all paths; 16 evaluations per timed launch on one thread. No
+float math, model, model loading format, tokenizer, attention or
+tokens/s comparison. The Rust safe packed reference is not an
+optimized BitNet/llama.cpp kernel. Auto-selected output and every
+timed/sampled full output vector matches the reference.
+
+| Rows × columns | Weight bytes | Scalar median (ms) | Rust reference (ms) | AVX2 median (ms) | AVX2 Gterms/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,024 × 4,096 | 1,048,576 | 55.346 | 26.838 | 3.559 | 18.855 |
+| 4,096 × 4,096 | 4,194,304 | 251.378 | 91.762 | 9.422 | 28.491 |
+| 8,192 × 8,192 | 16,777,216 | 898.918 | 425.268 | 38.824 | 27.657 |
+
+Each median has 3 interleaved launches; wall time includes process launch,
+allocation, input, validation, 16 evaluations and output. Synthetic
+repeat data may remain cached; throughput is counted as rows*cols*16
+divided by elapsed time (one term is not one generated token).
+27 timed launches, 9 separate sampled launches and 3 auto comparisons;
+9 native bundles built and exactly verified, each 1,046 bytes.
+AVX2 was 7.54x–10.95x faster than this Rust reference and 15.55x–26.68x
+faster than the scalar native path. Timing on shared CPU varies.
+
+| Weights | AVX2 observed peak resident (KiB) | Rust reference (KiB) | Native mapped payload (bytes) |
+| ---: | ---: | ---: | ---: |
+| 4,194,304 | 1,048 | 2,576 | 1,056,768 |
+| 16,777,216 | 4,136 | 5,680 | 4,214,784 |
+| 67,108,864 | 16,444 | 17,876 | 16,818,176 |
+
+Separate /proc sampling at 1 ms may miss short-lived peaks. Mapping
+payload includes the packed matrix, i8 input, i32 output; memory is
+not O(1) with matrix size. Packed weight storage is 25% of i8,
+12.5% of FP16 and 6.25% of FP32, excluding model overhead.
+BitNet and llama.cpp weren't installed; direct kernel comparison
+and full inference remain future work.
+
+```sh
+cargo build --release --locked -p niyam-cli
+NIYAM_LEAN=/path/to/lean python3 benchmarks/ternary-matvec.py target/release/niyam
+```
+Raw measurements: benchmarks/ternary-matvec-linux-x86_64.tsv.

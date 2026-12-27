@@ -145,3 +145,9 @@ Generated exact stream decoder, admitted/rejected input, word safety
 and (when applicable) full-scan certificates are also axiom-free.
 CPU instruction semantics, source admission and platform adapters
 remain trusted. See NATIVE_STREAM.md.
+
+TernaryKernel.lean (AI1) checks eight abstract signed arithmetic
+theorems, with the precise standard Lean axiom reports pinned.
+Concrete generated shape/layout bounds are axiom-free. This isolated
+experimental profile does not change strict admission policies or
+establish x86/AVX2 instruction correspondence. See AI_KERNEL.md.

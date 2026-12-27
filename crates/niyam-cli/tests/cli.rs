@@ -2070,3 +2070,82 @@ fn native_stream_bundle_and_forged_hash_rejection() {
     assert!(output.status.success());
     assert_eq!(output.stdout, b"0\n");
 }
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn ai_kernel_bundle_and_forged_hash_rejection() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-ai-bundle").unwrap();
+    let source = temp.path().join("kernel.nym");
+    std::fs::write(&source, "kernel ternary_matvec 3 8192 2 auto\n").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let source = source.to_str().unwrap();
+    let built = cli(&["ai-build", source, "2048"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let name = String::from_utf8(built.stdout).unwrap();
+    let name = name.trim();
+    let dir = temp.path().join(name);
+    let exe = dir.join("program");
+    assert!(cli(&["ai-verify", name, "2048"]).status.success());
+    assert!(!cli(&["ai-verify", name, "1045"]).status.success());
+    assert!(!cli(&["ai-build", source, "1045"]).status.success());
+    let original = std::fs::read(&exe).unwrap();
+    assert_eq!(original.len(), 1046);
+    // Exact worst-case magnitudes, including -128 which cannot be negated in i8.
+    let mut data = vec![128u8; 8192];
+    for code in [0, 0x55, 0xaa] {
+        data.extend(vec![code; 8192 / 4]);
+    }
+    let input = temp.path().join("input");
+    std::fs::write(&input, data).unwrap();
+    let result = Command::new(&exe)
+        .stdin(std::process::Stdio::from(
+            std::fs::File::open(&input).unwrap(),
+        ))
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let expected: Vec<u8> = [1048576i32, 0, -1048576]
+        .iter()
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
+    assert_eq!(result.stdout, expected);
+
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let mut changed = original.clone();
+    // Change a metadata byte without changing file length.
+    let at = changed.len() - 36;
+    changed[at] ^= 1;
+    std::fs::write(&exe, &changed).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    assert!(hash.status.success());
+    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|line| {
+            if line.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let result = cli(&["ai-verify", name, "2048"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("E_AI_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(cli(&["ai-verify", name, "2048"]).status.success());
+}
