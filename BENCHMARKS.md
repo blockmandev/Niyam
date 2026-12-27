@@ -213,3 +213,76 @@ source admission guards are retained. No timing measurement or general
 application-size claim is made. Reproduce:
 `NIYAM_LEAN=/path/to/lean bash benchmarks/input-compact-size.sh`.
 [Raw hashes and outputs](benchmarks/input-compact-size-linux-x86_64.tsv).
+
+
+## M7.8 — cross-language runtime size and latency
+
+Measured on one Linux x86-64 host, AMD EPYC 9V74 80-Core Processor, pinned to one
+allowed logical CPU. Rust 1.101.0, Lean 4.19.0, GCC 14.2.0 and
+Zig 0.15.2. Three real argv U64 sources: add one, square and bounded
+subtract/multiply. All 18 executables passed 48 contract/fault
+checks each (864 total), including /dev/full. Niyam's three
+source proofs, rewrite/selection certificates and exact ELF replays passed.
+100 measured processes per workload/profile after 10 warm-ups:
+1,800 checked timing samples, shuffled deterministically.
+
+### Executable bytes (uncompressed)
+
+| Profile | Add | Square | Affine | Median size / Niyam |
+| --- | ---: | ---: | ---: | ---: |
+| **Niyam M7.7 compact** | 333 B | 336 B | 343 B | 1.00x |
+| Rust std | 282,608 B | 282,624 B | 282,624 B | 841.14x |
+| Rust no_std + C entry/I/O | 8,696 B | 8,696 B | 8,696 B | 25.88x |
+| C libc PIE | 14,384 B | 14,384 B | 14,384 B | 42.81x |
+| C freestanding | 8,624 B | 8,624 B | 8,624 B | 25.67x |
+| Zig ReleaseSmall | 4,928 B | 4,928 B | 4,928 B | 14.67x |
+
+The Rust no_std comparator links a safe Rust arithmetic kernel with the
+same C parser/admission/output/entry used by freestanding C. It is not
+an all-Rust executable. Rust std and C libc use platform shared
+libraries not included in file size; all other measured builds are
+self-contained with no ELF interpreter or DT_NEEDED library. Conventional
+ELF linker layout/padding contributes to the freestanding baseline sizes;
+these builds are not theoretical minimum-size binaries.
+
+### End-to-end invocation latency, p50 / p95 (µs)
+
+| Profile | Add | Square | Affine |
+| --- | ---: | ---: | ---: |
+| **Niyam M7.7 compact** | 181.4 / 472.2 | 177.1 / 704.5 | 189.6 / 684.3 |
+| Rust std | 1150.4 / 2206.2 | 1046.2 / 2769.8 | 1011.4 / 2676.4 |
+| Rust no_std + C entry/I/O | 187.9 / 495.1 | 174.9 / 545.0 | 208.2 / 833.9 |
+| C libc PIE | 773.6 / 1467.6 | 789.3 / 2486.1 | 796.9 / 2468.6 |
+| C freestanding | 177.9 / 510.4 | 181.9 / 591.8 | 190.6 / 608.4 |
+| Zig ReleaseSmall | 195.6 / 542.2 | 204.0 / 567.2 | 189.7 / 781.2 |
+
+Measured from just before posix_spawn to pipe drain and wait4. Includes
+startup, argument parsing, operation, decimal formatting, stdout and
+exit, as well as harness and scheduling costs. The raw data preserves
+outliers and dispersion. This is not arithmetic throughput: the current
+fragment cannot run a long in-process loop. All baselines are tuned for
+size, not maximum speed. Do not extrapolate to general applications.
+Shared-host timings can vary substantially, and a tiny single operation
+cannot establish which compiler generates faster compute code.
+All profiles reported the same 15,616 KiB median wait4 max RSS in this
+run; inherited/host accounting makes it unsuitable for a runtime memory
+comparison, so no memory ranking is reported.
+
+### Offline Niyam cost (single observations, excluding Cargo CLI setup)
+
+| Source | Proof + build | Replay verification | Retained bundle including executable |
+| --- | ---: | ---: | ---: |
+| add | 15.65 s | 17.63 s | 75,733 B |
+| square | 16.82 s | 18.46 s | 75,707 B |
+| affine | 18.06 s | 18.33 s | 77,447 B |
+
+These build timings are single observations with potentially warm
+toolchain caches, not stable cold-build benchmarks. Proof costs are
+off the execution path, but real. Only Niyam replays mathematical
+certificates in this suite; its native encoder and admission/I/O
+adapters remain trusted. No absolute security or leak-freedom claim.
+
+Reproduce: [benchmark sources and protocol](benchmarks/runtime-comparison/README.md).
+[Raw 1,800 samples](benchmarks/runtime-comparison/results/linux-x86_64/samples.tsv) ·
+[full summary](benchmarks/runtime-comparison/results/linux-x86_64/summary.tsv) ·
+[environment and exact commands](benchmarks/runtime-comparison/results/linux-x86_64/environment.json).
