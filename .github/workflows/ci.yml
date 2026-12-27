@@ -62,6 +62,12 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/TernaryKernel.lean | tee "$RUNNER_TEMP/ternary-axioms.txt"
           test "$(grep -c 'NiyamTernary.*depends on axioms:' "$RUNNER_TEMP/ternary-axioms.txt")" -eq 8
           if grep 'depends on axioms:' "$RUNNER_TEMP/ternary-axioms.txt" | grep -vE 'depends on axioms: \[propext(, Classical.choice)?(, Quot.sound)?\]$'; then exit 1; fi
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/Pack5SIMD.lean | tee "$RUNNER_TEMP/pack5-axioms.txt"
+          test "$(grep -c 'Pack5SIMD.*depends on axioms:' "$RUNNER_TEMP/pack5-axioms.txt")" -eq 9
+          test "$(grep -c 'Pack5SIMD.full_code_domain.*does not depend on any axioms' "$RUNNER_TEMP/pack5-axioms.txt")" -eq 1
+          if grep 'depends on axioms:' "$RUNNER_TEMP/pack5-axioms.txt" | grep -vE 'depends on axioms: \[propext(, Classical.choice)?(, Quot.sound)?\]$'; then exit 1; fi
+          rustc --edition=2024 -C opt-level=3 --test benchmarks/ternary-pack5.rs -o "$RUNNER_TEMP/pack5-tests"
+          "$RUNNER_TEMP/pack5-tests"
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/NativeIO.lean | tee "$RUNNER_TEMP/native-io-axioms.txt"
           test "$(grep -c 'NiyamNativeIO.*does not depend on any axioms' "$RUNNER_TEMP/native-io-axioms.txt")" -eq 33
           if grep 'NiyamNativeIO.*depends on axioms:' "$RUNNER_TEMP/native-io-axioms.txt"; then exit 1; fi

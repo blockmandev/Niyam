@@ -1,6 +1,8 @@
 // Original experimental base-3 packed benchmark. Not a production Niyam kernel.
 // rustc --edition=2024 -C opt-level=3 -C target-cpu=native ternary-pack5.rs -o pack5
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
+#[path = "pack5-simd.rs"]
+mod simd;
 use std::{
     env, fs,
     hint::black_box,
@@ -100,6 +102,9 @@ fn lut5(weights: &[u8], tables: &[[i16; 243]], y: &mut [i32]) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mode = &args[1];
+    if mode == "supported" {
+        std::process::exit(if simd::supported(&args[2]) { 0 } else { 1 });
+    }
     let rows: usize = args[2].parse().unwrap();
     let cols: usize = args[3].parse().unwrap();
     assert!((1..=8192).contains(&rows) && (128..=8192).contains(&cols) && cols % 128 == 0);
@@ -134,6 +139,13 @@ fn main() {
                 build_lut(black_box(&acts), black_box(&mut tables));
                 lut5(black_box(w), black_box(&tables), black_box(&mut y));
             }
+            "avx2" | "vnni" | "vbmi" => simd::evaluate(
+                mode,
+                black_box(w),
+                black_box(&acts),
+                black_box(&simd::Prepared::new(&acts)),
+                black_box(&mut y),
+            ),
             _ => panic!("mode"),
         }
         black_box(&y);
@@ -147,6 +159,29 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simd_all_codes_all_lanes_tails_and_extreme_activations() {
+        for mode in ["avx2", "vnni", "vbmi"] {
+            if !simd::supported(mode) {
+                continue;
+            }
+            for groups in [1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 1639] {
+                let acts: Vec<[i16; 5]> = (0..groups)
+                    .map(|i| std::array::from_fn(|j| [-128, 127, -1, 0, 1][(i + j) % 5]))
+                    .collect();
+                let p = simd::Prepared::new(&acts);
+                let weights: Vec<u8> = (0..243 * groups)
+                    .map(|i| ((i / groups + i % groups) % 243) as u8)
+                    .collect();
+                let mut expected = vec![0; 243];
+                let mut actual = vec![0; 243];
+                decode5(&weights, &acts, &mut expected);
+                simd::evaluate(mode, &weights, &acts, &p, &mut actual);
+                assert_eq!(actual, expected, "{mode}, {groups}");
+            }
+        }
+    }
 
     #[test]
     fn every_code_and_signed_boundary_matches() {
