@@ -1221,3 +1221,78 @@ fn custom_loop_native_and_tamper() {
     std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
     assert!(!cli(&["verify-custom-loop", bundle, "512"]).status.success());
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn pair_loop_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-pair-test").unwrap();
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/pair_loop.nym");
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let built = cli(&["build-pair-loop", source, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let relative = String::from_utf8(built.stdout).unwrap();
+    let bundle = relative.trim();
+    assert!(cli(&["verify-pair-loop", bundle, "512"]).status.success());
+    assert!(!cli(&["verify-custom-loop", bundle, "512"]).status.success());
+    assert!(!cli(&["verify-pair-loop", bundle, "1"]).status.success());
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    for n in [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000] {
+        let mut x = 20u64;
+        for _ in 0..n {
+            x = if x < 50 { x + 3 } else { x - 7 };
+        }
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{x}\n").as_bytes());
+    }
+    for args in [
+        vec![],
+        vec![""],
+        vec!["-1"],
+        vec!["10000001"],
+        vec!["18446744073709551616"],
+        vec!["1", "2"],
+    ] {
+        let out = Command::new(&exe).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&exe, b"#!/bin/sh\necho TAMPERED\n").unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|line| {
+            if line.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let reject = cli(&["verify-pair-loop", bundle, "512"]);
+    assert!(!reject.status.success());
+    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(cli(&["verify-pair-loop", bundle, "512"]).status.success());
+    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
+    assert!(!cli(&["verify-pair-loop", bundle, "512"]).status.success());
+}

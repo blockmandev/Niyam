@@ -89,3 +89,11 @@ state, bounded runtime count and explicit inclusive interval invariant.
 [Custom loop profile](CUSTOM_LOOP.md) specifies its precise grammar,
 admission, checked semantics, proof obligations and trust boundary.
 General-purpose arbitrary loops are not yet admitted.
+
+## Experimental M8.2 profile (not v0.1 core)
+
+The opt-in build-pair-loop and verify-pair-loop profile introduces
+repeat_pair with simultaneous paired updates and a literal conservation
+relation. See [Pair loop profile](PAIR_LOOP.md) for precise grammar,
+admission, semantics and trust boundary. General tuple and arbitrary
+relational/iteration-dependent invariants remain outside the profile.

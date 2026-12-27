@@ -5,7 +5,7 @@ use crate::{
     native::{digest, read_source},
     tiny,
 };
-use niyam_proof::{CheckedCustomLoop, CheckedLoop, Scratch};
+use niyam_proof::{CheckedCustomLoop, CheckedLoop, CheckedPairLoop, Scratch};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -16,6 +16,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 enum Profile {
     Bounded,
     Custom,
+    Pair,
 }
 fn manifest(dir: &Path, len: usize, budget: u64, profile: Profile) -> Result<String> {
     let mut text = format!(
@@ -27,6 +28,14 @@ fn manifest(dir: &Path, len: usize, budget: u64, profile: Profile) -> Result<Str
             .replace(
                 "abstract-bounded-loop-and-exact-regeneration",
                 "abstract-custom-invariant-loop-and-exact-regeneration",
+            );
+    }
+    if matches!(profile, Profile::Pair) {
+        text = text
+            .replace("niyam-input-loop-v1", "niyam-pair-loop-v1")
+            .replace(
+                "abstract-bounded-loop-and-exact-regeneration",
+                "abstract-conservation-loop-and-exact-regeneration",
             );
     }
     for name in ["program.nym", "loop.lean", "size.lean", "program"] {
@@ -53,6 +62,16 @@ pub fn build_custom(proof: &CheckedCustomLoop, budget: u64) -> Result<PathBuf> {
         compact::custom_loop_image(proof)?,
         budget,
         Profile::Custom,
+    )
+}
+pub fn build_pair(proof: &CheckedPairLoop, budget: u64) -> Result<PathBuf> {
+    tiny::target()?;
+    build_files(
+        proof.source(),
+        proof.text(),
+        compact::pair_loop_image(proof)?,
+        budget,
+        Profile::Pair,
     )
 }
 fn build_files(
@@ -93,6 +112,7 @@ fn build_files(
                 match profile {
                     Profile::Bounded => "input-loop-build",
                     Profile::Custom => "custom-loop-build",
+                    Profile::Pair => "pair-loop-build",
                 },
                 1,
             ),
@@ -126,6 +146,18 @@ pub fn verify_custom(dir: &Path, budget: u64) -> Result<()> {
         compact::custom_loop_image(&proof)?,
         budget,
         Profile::Custom,
+    )
+}
+pub fn verify_pair(dir: &Path, budget: u64) -> Result<()> {
+    tiny::target()?;
+    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let proof = niyam_proof::check_pair_loop(&source)?;
+    verify_files(
+        dir,
+        proof.text(),
+        compact::pair_loop_image(&proof)?,
+        budget,
+        Profile::Pair,
     )
 }
 fn verify_files(
