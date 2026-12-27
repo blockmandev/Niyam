@@ -10,6 +10,19 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI8 — reusable ternary sessions (standalone benchmark)
+
+Reuse validated immutable weights and scoped workers across changing
+activations. On 4,096 × 4,096 matrices, 57/57 timed sessions
+(3,648 output vectors) matched the scalar oracle. Compared with
+revalidating and rebuilding the same kernel per token, the reusable
+eight-worker dense session was 7.00× faster on the random profile;
+the one-worker sparse session was 5.12× faster on clustered weights.
+12/12 kernel tests and eight abstract protocol theorems passed
+(seven axiom-free, one propext-only). Auto calibration remains
+slower cold than fixed execution; no external BitNet or real model
+benchmark. See [AI8 research](AI_SESSION.md).
+
 ## AI7 — hardware-aware kernel selection (standalone benchmark)
 
 The bounded tuner checks CPU features, exact encoded-weight size, and
