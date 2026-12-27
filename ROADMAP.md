@@ -81,10 +81,19 @@ rank replay; deterministic bounded-memory parallel range search and a
 specific mathematical rewrite, with Lean model and billion-item measured
 scans. See EXECUTION_GRAPH.md. Experimental, not strict native proof emission.
 
-E2: typed compiler DAG, dependency/ownership/effect certificate.
+E2: implemented typed source-lowered scalar DAG with immutable unique
+producer slots, explicit earlier data/fault edges, independent axiom-free
+Lean exact graph reconstruction/audit and concrete input/outcome replay.
+Supports straight-line eager functions with runtime U64/Bool parameters,
+locals and pure inlined helpers. See COMPILER_DAG.md. General control
+flow, contracts, heap ownership and universal/native correspondence pending.
 E3: native bounded iteration and proof-driven fusion.
 E4: native verified parallel DAG scheduler, worker memory and synchronization.
-E5: proof-producing algebraic optimization, SIMD and deterministic reductions.
+E5: proof-producing algebraic optimization, SIMD and deterministic reductions:
+monoid laws, closed forms, matrix powers, FFT/NTT, polyhedral transformations,
+bounded e-graphs and near-base complement arithmetic. Foundational ordered
+reduction and witnessed complement-product laws now checked axiom-free;
+no optimizer rewrite enabled yet. See MATH_OPTIMIZATION.md.
 E6: bounded streams, backpressure, native networking, distributed execution
 and application-scale comparisons. No mandatory external scheduler/runtime.
 Preserve the M8.8/M8.9 ownership and M9 application milestones.

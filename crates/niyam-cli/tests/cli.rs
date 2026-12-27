@@ -1876,3 +1876,78 @@ fn execution_graph_and_stream_commands() {
         assert!(out.stdout.is_empty());
     }
 }
+
+#[test]
+fn compiler_dag_rejects_without_pinned_lean() {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/compiler_dag.nym"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["dag-check", example])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("E_PROOF_TOOL"));
+}
+
+#[test]
+#[ignore = "requires pinned Lean"]
+fn compiler_dag_source_bound_cli() {
+    let cli = env!("CARGO_BIN_EXE_niyam");
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/compiler_dag.nym"
+    );
+    let closed = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/compiler_dag_closed.nym"
+    );
+    let fault = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/compiler_dag_fault.nym"
+    );
+    let invoke = |args: &[&str]| Command::new(cli).args(args).output().unwrap();
+    let plan = invoke(&["dag-check", example]);
+    assert!(
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    let text = String::from_utf8(plan.stdout).unwrap();
+    assert!(text.contains("max_level_width=") && text.contains("fault_predecessor"));
+    for (args, expected) in [
+        (
+            vec!["dag-eval", example, "2", "3", "true"],
+            b"true\n".as_slice(),
+        ),
+        (
+            vec!["dag-eval", example, "2", "3", "false"],
+            b"false\n".as_slice(),
+        ),
+        (vec!["dag-eval", closed], b"42\n".as_slice()),
+    ] {
+        let out = invoke(&args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, expected);
+    }
+    for (args, code) in [
+        (vec!["dag-eval", fault, "0"], "E_DIV_ZERO"),
+        (vec!["dag-eval", fault, "1"], "E_ARITH"),
+        (
+            vec!["dag-eval", example, "2", "3", "not-bool"],
+            "E_DAG_INPUT",
+        ),
+    ] {
+        let out = invoke(&args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(code));
+    }
+}

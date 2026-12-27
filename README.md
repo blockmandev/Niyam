@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.7 + E1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 + E2 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — E1
+## Verified implementation results — E2
 
-Local E1 candidate: **48/48 standard Rust test functions passed**, formatting and Clippy passed, and **84/84 checked benchmark launches passed**. The experimental execution-model Lean check passed (26 theorems: 10 axiom-free, 16 using only standard `propext`). The prior strict axiom-free compilation policy is unchanged. Full local ignored regression and new GitHub CI are pending.
+Local E2 candidate: **51/51 standard Rust test functions passed**, two new explicit proof/CLI tests passed, formatting and Clippy passed, and all nine checked graph/point-replay benchmark launches passed. **Nine new compiler-DAG theorems and three mathematical optimization laws are axiom-free**. E2 requires axiom-free exact graph and concrete outcome certificates; E1's separate experimental model retains its documented policy. Full new CI/regression pending.
 
-### Completed CI baseline — M8.7
+### Completed CI baseline — E1
 
-Latest completed [GitHub Actions verification (PR #22, M8.7)](https://github.com/blockmandev/Niyam/actions/runs/52048563919), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #23, E1)](https://github.com/blockmandev/Niyam/actions/runs/52113581996), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 42/42 passed |
+| Standard Rust test functions | 48/48 passed |
 | Explicit integration and proof test functions | 36/36 passed |
-| **Total test functions** | **78/78 passed** |
-| M8.7 named heap-model theorems | 18, no axioms |
+| **Total test functions** | **84/84 passed** |
+| E1 named execution-model theorems | 26 (10 axiom-free, 16 standard propext only) |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -58,6 +58,8 @@ Latest completed [GitHub Actions verification (PR #22, M8.7)](https://github.com
 | E1 1-billion-scan one-worker median | 2,770.307 ms |
 | E1 sampled high-water RSS (8 workers, 1 billion) | 1,620–1,680 KiB |
 | E1 Kahn host chain (100,000 nodes) | 86.908 ms median |
+| E2 source-generated sample graph | 11 nodes, 12 data uses, 2 fault edges |
+| E2 checked graph/outcome launches | 9/9 passed |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -118,6 +120,19 @@ cargo run --release --locked -p niyam-cli -- dag-run examples/execution_diamond.
 cargo run --release --locked -p niyam-cli -- stream-square 1 1000000000 9999 auto
 ```
 
+## Compiler-generated DAG — experimental E2
+
+Ordinary `.nym` programs can now generate typed dependency graphs from scalar runtime parameters, immutable locals and eager inlined helper functions. Independent pinned Lean reconstructs the exact graph from stack IR and audits rank, type and ordered-fault dependencies. Axioms are forbidden in generated certificates. Concrete input evaluation agrees with the existing AST evaluator and Lean stack/graph outcomes. The example has 11 nodes, 12 data uses, 2 fault edges and 6 levels; graph evaluation is still sequential, and full universal/native correspondence, contracts, control flow and heap references remain pending. See [compiler DAG specification](COMPILER_DAG.md).
+
+```sh
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- dag-check examples/compiler_dag.nym
+NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- dag-eval examples/compiler_dag.nym 2 3 true
+```
+
+## Proof-driven optimization roadmap
+
+The E5 track covers associative ordered reductions, closed forms, matrix powers, FFT/NTT, affine/polyhedral loop optimization, bounded equality saturation and near-base multiplication. Three foundational Lean laws are now axiom-free (ordered associative reduction, exact distributivity and witnessed complement multiplication). No new optimizer rewrite is enabled yet. See [mathematical optimization roadmap](MATH_OPTIMIZATION.md).
+
 ## Development progress
 
 | Milestone | Status |
@@ -131,7 +146,7 @@ cargo run --release --locked -p niyam-cli -- stream-square 1 1000000000 9999 aut
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
 | M8 — Developer-defined verified control flow | M8.7 bounded dynamic native heap lease |
-| E — Verified execution and scalability | E1 host DAG and deterministic streaming prototype |
+| E — Verified execution and scalability | E2 typed compiler DAG and concrete axiom-free replay |
 
 **Next ownership milestone:** extend M8.7 to multiple mappings, general indexing, and ownership cleanup across control-flow paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 

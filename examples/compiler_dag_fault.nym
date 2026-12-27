@@ -1,0 +1,6 @@
+// Both initializers are eager, even if their results are not used.
+fn main(n: U64) -> U64 {
+    let first = 1 / n;
+    let second = 0 - 1;
+    42
+}

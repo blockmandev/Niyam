@@ -388,3 +388,14 @@ shortcut. They use Rust std/OS threads today, do not emit native proof
 bundles, and are explicitly marked host prototypes. The Lean model's
 restricted propext policy is separate from strict profiles. See
 EXECUTION_GRAPH.md for algorithms, constraints, and trust boundaries.
+
+## E2 — compiler-generated typed scalar dependency DAG
+
+The existing stack IR is translated into unique immutable scalar slots
+with explicit data and ordered-fault edges. Kahn planning and independent
+rank replay are coupled with pinned Lean exact plan reconstruction and
+forward type/edge audit. dag-eval checks concrete stack/graph outcomes
+against the host AST evaluator. Runtime scalar parameters and inlined eager
+helpers are supported; non-eager control flow, contracts and heap
+references reject. Native parallel lowering and universal correspondence
+are pending. See COMPILER_DAG.md.

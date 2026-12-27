@@ -53,6 +53,10 @@ jobs:
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/FrameMachine.lean
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/HeapMachine.lean
           set -o pipefail
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/OptimizationLaws.lean | tee "$RUNNER_TEMP/optimization-laws-axioms.txt"
+          test "$(grep -c 'NiyamOptimizationLaws.*does not depend on any axioms' "$RUNNER_TEMP/optimization-laws-axioms.txt")" -eq 3
+          if grep 'NiyamOptimizationLaws.*depends on axioms:' "$RUNNER_TEMP/optimization-laws-axioms.txt"; then exit 1; fi
+          set -o pipefail
           "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/ExecutionGraph.lean | tee "$RUNNER_TEMP/execution-graph-axioms.txt"
           # Experimental model permits standard propext only, never sorryAx,
           # Classical.choice, Quot.sound, native_decide or project axioms.
@@ -60,6 +64,10 @@ jobs:
           test "$(grep -c 'NiyamExecutionGraph.*axioms' "$RUNNER_TEMP/execution-graph-axioms.txt")" -eq 26
           cat proofs/Core.lean proofs/Runtime.lean > "$RUNNER_TEMP/RuntimeModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/RuntimeModel.lean"
+          cat proofs/Core.lean proofs/Runtime.lean proofs/CompilerDag.lean > "$RUNNER_TEMP/CompilerDagModel.lean"
+          "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/CompilerDagModel.lean" | tee "$RUNNER_TEMP/compiler-dag-axioms.txt"
+          test "$(grep -c 'NiyamCompilerDag.*does not depend on any axioms' "$RUNNER_TEMP/compiler-dag-axioms.txt")" -eq 9
+          if grep 'NiyamCompilerDag.*depends on axioms:' "$RUNNER_TEMP/compiler-dag-axioms.txt"; then exit 1; fi
           cat proofs/Core.lean proofs/Runtime.lean proofs/Input.lean > "$RUNNER_TEMP/InputModel.lean"
           "$RUNNER_TEMP/niyam-lean/bin/lean" "$RUNNER_TEMP/InputModel.lean"
           cat proofs/Core.lean proofs/Runtime.lean proofs/Native.lean proofs/NativeControlFlowTests.lean > "$RUNNER_TEMP/NativeModel.lean"

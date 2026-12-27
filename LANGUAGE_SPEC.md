@@ -138,3 +138,13 @@ bounded by a declared limit no greater than 1,048,575; k is a nonnegative
 signed-32-bit immediate, and the result bound is limit + k. Allocation
 failure exits 3; release failure exits 4. Only successful release permits
 successful output. See HEAP_MACHINE.md for the grammar and trust boundary.
+
+## Experimental E2 compiler DAG profile (not v0.1 core)
+
+The dag-check and dag-eval commands admit an eager, contract-free,
+scalar subset of ordinary .nym source with up to 16 main U64/Bool
+parameters, immutable locals and pure inlined acyclic helper calls.
+Operations produce one typed immutable slot; references share reads of
+earlier slots, and checked arithmetic carries ordered-fault dependencies.
+Conditional/short-circuit lowering and general effects or heap references
+are not admitted. See COMPILER_DAG.md for exact limits and proof boundary.
