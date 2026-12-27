@@ -151,6 +151,50 @@ pub fn evaluate_main(program: &CheckedProgram) -> Result<Value, Diagnostic> {
     evaluate_main_body(program)
 }
 
+/// Exploratory reference evaluation for a checked, contract-free main with
+/// explicit scalar parameters. No mathematical certificate is implied.
+pub fn evaluate_main_with_args(
+    program: &CheckedProgram,
+    args: &[Value],
+) -> Result<Value, Diagnostic> {
+    if program
+        .functions()
+        .iter()
+        .any(|f| f.requires.is_some() || f.ensures.is_some())
+    {
+        return Err(Diagnostic::new(
+            "E_UNSUPPORTED",
+            Span { start: 0, end: 0 },
+            "contract-bearing main or helper",
+        ));
+    }
+    let main = program
+        .functions()
+        .iter()
+        .find(|f| f.name == "main")
+        .ok_or_else(|| Diagnostic::new("E_MAIN", Span { start: 0, end: 0 }, "missing main"))?;
+    if main.params.len() != args.len()
+        || main.params.iter().zip(args).any(|((_, _, ty), value)| {
+            !matches!(
+                (ty, value),
+                (niyam_syntax::Type::U64, Value::U64(_))
+                    | (niyam_syntax::Type::Bool, Value::Bool(_))
+            )
+        })
+    {
+        return Err(Diagnostic::new(
+            "E_TYPE",
+            main.span,
+            "argument type or count mismatch",
+        ));
+    }
+    Eval {
+        functions: program.functions(),
+        remaining: MAX_STEPS,
+    }
+    .call("main", args.to_vec(), main.span, 0)
+}
+
 /// Untrusted witness search, not validation of contracts or a proof.
 pub fn evaluate_main_body(program: &CheckedProgram) -> Result<Value, Diagnostic> {
     Eval {

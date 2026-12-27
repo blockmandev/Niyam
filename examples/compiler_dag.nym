@@ -1,0 +1,12 @@
+// E2: immutable scalar inputs, shared reads, pure helper and fault edges.
+fn main(a: U64, b: U64, flag: Bool) -> Bool {
+    let x = scaled(a, b);
+    let y = a + b;
+    let left = x > y;
+    let right = flag == true;
+    left == right
+}
+fn scaled(a: U64, b: U64) -> U64 {
+    let sum = a + b;
+    sum * 2
+}

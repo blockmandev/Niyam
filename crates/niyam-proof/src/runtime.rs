@@ -128,6 +128,25 @@ impl Lower<'_> {
     }
 }
 
+// Reuse the production stack lowering for the experimental typed DAG.
+pub(crate) fn lower_dag(program: &niyam_core::CheckedProgram) -> Result<Code, Diagnostic> {
+    let main = program
+        .functions()
+        .iter()
+        .find(|f| f.name == "main")
+        .ok_or_else(|| err("E_DAG_SCOPE", "missing main"))?;
+    let names = main
+        .params
+        .iter()
+        .map(|(n, _, _)| Some(n.clone()))
+        .collect();
+    Lower {
+        functions: program.functions(),
+        fuel: 128,
+    }
+    .block(&main.body, &names)
+}
+
 const RUNTIME_MODEL: &str = include_str!("../../../proofs/Runtime.lean");
 const RUNTIME_REPORT: &str = "'NiyamGenerated.runtime_ok' does not depend on any axioms";
 

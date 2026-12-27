@@ -510,3 +510,32 @@ cargo build --release --locked -p niyam-cli
 python3 benchmarks/execution-graph.py target/release/niyam
 python3 benchmarks/execution-memory.py target/release/niyam
 ```
+
+## E2 — compiler-generated typed scalar DAG
+
+Pinned Rust 1.101.0 and Lean 4.19.0 on Linux x86-64. The following are
+ordinary .nym sources lowered to an independently reconstructed and
+audited typed DAG. Kahn evaluates sequentially; these are not speed
+comparisons or emitted native ELF sizes.
+
+| Fixture | Nodes | Data operand uses | Fault edges | Levels | Max level width |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| compiler_dag (runtime params, helper) | 11 | 12 | 2 | 6 | 5 |
+| compiler_dag_closed | 7 | 6 | 2 | 4 | 4 |
+| compiler_dag_fault | 7 | 4 | 1 | 3 | 5 |
+
+All nine recorded launches passed expected checks (3 plan checks, 3
+successful concrete executions, 3 expected-fault concrete executions).
+Plan stdout: 431, 287 and 279 bytes respectively; text plan metadata,
+not machine code or certificate size. Successful and fault outcomes
+were matched against the AST reference evaluator and Lean graph/stack
+replay. Single-run launch/Lean checking latency ranged from 1.796 to
+3.607 seconds, not runtime computation throughput. No new native ELF
+or parallel speedup is claimed.
+
+Reproduce:
+```sh
+cargo build --release --locked -p niyam-cli
+NIYAM_LEAN=/path/to/lean python3 benchmarks/compiler-dag.py target/release/niyam
+```
+Raw observations: benchmarks/compiler-dag-linux-x86_64.tsv.

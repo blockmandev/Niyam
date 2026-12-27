@@ -1,0 +1,10 @@
+fixture	mode	args	status	nodes	data_uses	fault_edges	levels	max_level_width	stdout_bytes	wall_ns	result
+compiler_dag	check	-	0	11	12	2	6	5	431	3606705822	checked
+compiler_dag	eval	2,3,true	0	11	12	2	6	5	5	2510049498	true
+compiler_dag	eval	2,3,false	0	11	12	2	6	5	6	2388407425	false
+compiler_dag	eval	18446744073709551615,3,true	1	11	12	2	6	5	0	2401724733	E_ARITH
+compiler_dag_closed	check	-	0	7	6	2	4	4	287	2251514467	checked
+compiler_dag_closed	eval	-	0	7	6	2	4	4	3	2137681226	42
+compiler_dag_fault	check	-	0	7	4	1	3	5	279	2213006538	checked
+compiler_dag_fault	eval	0	1	7	4	1	3	5	0	1796507743	E_DIV_ZERO
+compiler_dag_fault	eval	1	1	7	4	1	3	5	0	2102703317	E_ARITH

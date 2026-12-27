@@ -124,3 +124,16 @@ no axioms and sixteen rely only on Lean's standard propext; CI checks
 that exact restricted policy. This does not modify strict profile
 axiom-free admission or prove Rust/parallel machine correspondence.
 See EXECUTION_GRAPH.md.
+
+CompilerDag.lean (E2, append after Core.lean and Runtime.lean) independently
+compiles stack IR to typed scalar dependency nodes and separately audits
+parameter order, earlier dependencies, types and fault edges. Nine
+generic theorems are axiom-free. Generated graph_ok and concrete run_ok
+theorems must also be axiom-free. Source lowering, host execution, full
+universal semantic correspondence and native/parallel execution remain
+trusted or pending. See COMPILER_DAG.md.
+
+OptimizationLaws.lean seeds the E5 track with three axiom-free laws:
+ordered associative reduction across concatenation, distributivity and
+witnessed near-base complement multiplication. No compiler rewrites are
+enabled. See MATH_OPTIMIZATION.md.
