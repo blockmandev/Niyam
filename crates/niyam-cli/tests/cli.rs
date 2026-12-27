@@ -1951,3 +1951,122 @@ fn compiler_dag_source_bound_cli() {
         assert!(String::from_utf8_lossy(&out.stderr).contains(code));
     }
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn native_stream_bundle_and_forged_hash_rejection() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-stream-test").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/native_stream.nym"
+    );
+    let built = cli(&["build-stream-machine", src, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let rel = String::from_utf8(built.stdout).unwrap();
+    let bundle = rel.trim();
+    assert!(
+        cli(&["verify-stream-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    assert_eq!(std::fs::metadata(&exe).unwrap().len(), 390);
+    for (n, expected) in [
+        (0, 0),
+        (1, 0),
+        (3332, 0),
+        (3333, 11108889),
+        (1000000000, 11108889),
+    ] {
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
+    }
+    for invalid in ["1000000001", "4294967296", "-1", "", "18446744073709551616"] {
+        let out = Command::new(&exe).arg(invalid).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    assert!(
+        !cli(&["verify-stream-machine", bundle, "389"])
+            .status
+            .success()
+    );
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let mut modified = original.clone();
+    let pos = modified
+        .windows(10)
+        .position(|x| x == [0x48, 0xb9, 0x0f, 0x27, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    modified[pos + 2] ^= 1; // same-size divisor substitution
+    std::fs::write(&exe, &modified).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|s| {
+            if s.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{s}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let denied = cli(&["verify-stream-machine", bundle, "512"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(
+        cli(&["verify-stream-machine", bundle, "512"])
+            .status
+            .success()
+    );
+
+    let full = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/native_stream_full.nym"
+    );
+    let built = cli(&["build-stream-machine", full, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let rel = String::from_utf8(built.stdout).unwrap();
+    let bundle = rel.trim();
+    let dir = tmp.path().join(bundle);
+    assert!(
+        std::fs::read_to_string(dir.join("loop.lean"))
+            .unwrap()
+            .contains("theorem stream_full_scan")
+    );
+    assert!(
+        cli(&["verify-stream-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    let output = Command::new(dir.join("program"))
+        .arg("10000")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"0\n");
+}

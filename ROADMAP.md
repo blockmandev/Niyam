@@ -87,7 +87,10 @@ Lean exact graph reconstruction/audit and concrete input/outcome replay.
 Supports straight-line eager functions with runtime U64/Bool parameters,
 locals and pure inlined helpers. See COMPILER_DAG.md. General control
 flow, contracts, heap ownership and universal/native correspondence pending.
-E3: native bounded iteration and proof-driven fusion.
+E3: implemented a restricted, fused native bounded first-square stream
+with deterministic order, constant register state, exact-byte regeneration
+and axiom-free abstract loop/decoder proofs. No runtime collection, heap
+or external scheduler. See NATIVE_STREAM.md. General DAG fusion pending.
 E4: native verified parallel DAG scheduler, worker memory and synchronization.
 E5: proof-producing algebraic optimization, SIMD and deterministic reductions:
 monoid laws, closed forms, matrix powers, FFT/NTT, polyhedral transformations,

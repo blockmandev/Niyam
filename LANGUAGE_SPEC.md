@@ -148,3 +148,14 @@ Operations produce one typed immutable slot; references share reads of
 earlier slots, and checked arithmetic carries ordered-fault dependencies.
 Conditional/short-circuit lowering and general effects or heap references
 are not admitted. See COMPILER_DAG.md for exact limits and proof boundary.
+
+## Experimental E3 native streaming profile
+
+The opt-in build-stream-machine profile recognizes exactly a U64 main
+with runtime bound n, a literal upper-bound precondition (at most
+U32_MAX), a result upper bound at least the square of the precondition
+bound, and a body stream_first_square(n, D) with positive U64 literal D.
+It returns the square of the smallest positive root at most n whose
+square is divisible by D, or zero if none exists. Out-of-contract
+input is rejected. It admits no arbitrary stream expression, and
+ordinary DAG and other native profiles are unchanged. See NATIVE_STREAM.md.

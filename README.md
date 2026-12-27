@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.7 + E2 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 + E3 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease, plus a bounded native fused register stream. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — E2
+## Verified implementation results — E3
 
-Local E2 candidate: **51/51 standard Rust test functions passed**, two new explicit proof/CLI tests passed, formatting and Clippy passed, and all nine checked graph/point-replay benchmark launches passed. **Nine new compiler-DAG theorems and three mathematical optimization laws are axiom-free**. E2 requires axiom-free exact graph and concrete outcome certificates; E1's separate experimental model retains its documented policy. Full new CI/regression pending.
+Local E3 candidate: **53/53 standard Rust test functions passed**, both new explicit proof/CLI tests passed, formatting and Clippy passed, and all three native fixture builds/verifications, five result checks, 18 timed full scans and six sampled-memory full scans passed. **Fourteen new stream-model theorems are axiom-free**. The new native verifier rejects executable swaps even with a forged recorded hash. Full E3 CI regression pending.
 
-### Completed CI baseline — E1
+### Completed CI baseline — E2
 
-Latest completed [GitHub Actions verification (PR #23, E1)](https://github.com/blockmandev/Niyam/actions/runs/52113581996), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #24, E2)](https://github.com/blockmandev/Niyam/actions/runs/52115310817), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 48/48 passed |
-| Explicit integration and proof test functions | 36/36 passed |
-| **Total test functions** | **84/84 passed** |
-| E1 named execution-model theorems | 26 (10 axiom-free, 16 standard propext only) |
+| Standard Rust test functions | 51/51 passed |
+| Explicit integration and proof test functions | 38/38 passed |
+| **Total test functions** | **89/89 passed** |
+| E2 compiler DAG and foundational math theorems | 12 axiom-free |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -60,6 +60,11 @@ Latest completed [GitHub Actions verification (PR #23, E1)](https://github.com/b
 | E1 Kahn host chain (100,000 nodes) | 86.908 ms median |
 | E2 source-generated sample graph | 11 nodes, 12 data uses, 2 fault edges |
 | E2 checked graph/outcome launches | 9/9 passed |
+| E3 native stream ELF (all three fixtures) | 390 bytes |
+| E3 native stream core | 73 bytes |
+| E3 actual billion-candidate full scan (one worker) | 3,208.827 ms median |
+| E3 sampled HWM, 10M–1B candidates | 16 KiB |
+| E3 paired E1 one-worker HWM at 1B | 1,312 KiB |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -129,6 +134,15 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- dag-check examples/c
 NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- dag-eval examples/compiler_dag.nym 2 3 true
 ```
 
+## Standalone native fused streaming — E3
+
+The restricted `stream_first_square(n, D)` profile fuses range, square, filter and deterministic first-match into a 73-byte register-only block. All three example ELF files are 390 bytes, with no heap, dynamic loader or external runtime. The billion-candidate forced full scan completed in 3.209 seconds median with one worker; sampled resident high-water memory remained 16 KiB from 10M to 1B candidates. In the same comparison the E1 host one-worker median at 1B was 2.893 seconds, with 1,312 KiB observed HWM. This establishes constant native working state for this operation, not general speed superiority, zero process memory, or quantum execution. Exact byte regeneration and an independent axiom-free abstract loop/decoder certificate guard the executable. General DAG fusion, native parallel scheduling, full CPU/OS correspondence and arbitrary stream operations remain pending. See [Native streaming specification](NATIVE_STREAM.md).
+
+```sh
+cargo run --locked -p niyam-cli -- build-stream-machine examples/native_stream.nym 512
+cargo run --locked -p niyam-cli -- verify-stream-machine <bundle> 512
+```
+
 ## Proof-driven optimization roadmap
 
 The E5 track covers associative ordered reductions, closed forms, matrix powers, FFT/NTT, affine/polyhedral loop optimization, bounded equality saturation and near-base multiplication. Three foundational Lean laws are now axiom-free (ordered associative reduction, exact distributivity and witnessed complement multiplication). No new optimizer rewrite is enabled yet. See [mathematical optimization roadmap](MATH_OPTIMIZATION.md).
@@ -146,7 +160,7 @@ The E5 track covers associative ordered reductions, closed forms, matrix powers,
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
 | M8 — Developer-defined verified control flow | M8.7 bounded dynamic native heap lease |
-| E — Verified execution and scalability | E2 typed compiler DAG and concrete axiom-free replay |
+| E — Verified execution and scalability | E3 native fused streaming, constant working state; E4 parallelism pending |
 
 **Next ownership milestone:** extend M8.7 to multiple mappings, general indexing, and ownership cleanup across control-flow paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 

@@ -1,0 +1,51 @@
+kind	profile	items	rep	value	unit	detail
+size	native_stream	0	1	390	bytes	verified ELF; no dynamic/interpreter/writable load
+size	native_stream_full	0	1	390	bytes	verified ELF; no dynamic/interpreter/writable load
+size	native_stream_boundary	0	1	390	bytes	verified ELF; no dynamic/interpreter/writable load
+result	native_stream	0	1	0	square	expected result
+result	native_stream	3332	1	0	square	expected result
+result	native_stream	3333	1	11108889	square	expected result
+result	native_stream	1000000000	1	11108889	square	expected result
+result	native_stream_boundary	4294967295	1	1	square	expected result
+time	native	10000000	1	43.014	ms	full scan; launch-to-exit
+time	host	10000000	1	52.499	ms	full scan; launch-to-exit
+time	native	10000000	2	36.968	ms	full scan; launch-to-exit
+time	host	10000000	2	46.064	ms	full scan; launch-to-exit
+time	native	10000000	3	33.728	ms	full scan; launch-to-exit
+time	host	10000000	3	43.560	ms	full scan; launch-to-exit
+median	native	10000000	3	36.968	ms	three trials
+median	host	10000000	3	46.064	ms	three trials
+VmHWM	native	10000000	1	16	KiB	7 samples; 5ms interval
+VmSize	native	10000000	1	172	KiB	7 samples; 5ms interval
+Threads	native	10000000	1	1	threads	7 samples; 5ms interval
+VmHWM	host	10000000	1	1376	KiB	5 samples; 5ms interval
+VmSize	host	10000000	1	4004	KiB	5 samples; 5ms interval
+Threads	host	10000000	1	1	threads	5 samples; 5ms interval
+time	native	100000000	1	362.403	ms	full scan; launch-to-exit
+time	host	100000000	1	340.148	ms	full scan; launch-to-exit
+time	native	100000000	2	294.166	ms	full scan; launch-to-exit
+time	host	100000000	2	291.704	ms	full scan; launch-to-exit
+time	native	100000000	3	269.552	ms	full scan; launch-to-exit
+time	host	100000000	3	305.200	ms	full scan; launch-to-exit
+median	native	100000000	3	294.166	ms	three trials
+median	host	100000000	3	305.200	ms	three trials
+VmHWM	native	100000000	1	16	KiB	49 samples; 5ms interval
+VmSize	native	100000000	1	172	KiB	49 samples; 5ms interval
+Threads	native	100000000	1	1	threads	49 samples; 5ms interval
+VmHWM	host	100000000	1	1304	KiB	52 samples; 5ms interval
+VmSize	host	100000000	1	4004	KiB	52 samples; 5ms interval
+Threads	host	100000000	1	1	threads	52 samples; 5ms interval
+time	native	1000000000	1	3208.827	ms	full scan; launch-to-exit
+time	host	1000000000	1	2892.720	ms	full scan; launch-to-exit
+time	native	1000000000	2	3291.427	ms	full scan; launch-to-exit
+time	host	1000000000	2	2962.224	ms	full scan; launch-to-exit
+time	native	1000000000	3	2646.650	ms	full scan; launch-to-exit
+time	host	1000000000	3	2844.139	ms	full scan; launch-to-exit
+median	native	1000000000	3	3208.827	ms	three trials
+median	host	1000000000	3	2892.720	ms	three trials
+VmHWM	native	1000000000	1	16	KiB	485 samples; 5ms interval
+VmSize	native	1000000000	1	172	KiB	485 samples; 5ms interval
+Threads	native	1000000000	1	1	threads	485 samples; 5ms interval
+VmHWM	host	1000000000	1	1312	KiB	424 samples; 5ms interval
+VmSize	host	1000000000	1	4004	KiB	424 samples; 5ms interval
+Threads	host	1000000000	1	1	threads	424 samples; 5ms interval

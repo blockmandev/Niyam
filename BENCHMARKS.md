@@ -539,3 +539,55 @@ cargo build --release --locked -p niyam-cli
 NIYAM_LEAN=/path/to/lean python3 benchmarks/compiler-dag.py target/release/niyam
 ```
 Raw observations: benchmarks/compiler-dag-linux-x86_64.tsv.
+
+## E3 — standalone native fused stream
+
+Local Linux x86-64 (AMD EPYC 9V74 80-Core Processor), Rust 1.101.0,
+Lean 4.19.0. Three verified standalone ELF fixtures (first hit,
+full scan, U32_MAX root boundary) were 390 bytes each, including
+headers and input/output wrappers; 73 bytes are the native core.
+No PT_INTERP, PT_DYNAMIC or writable PT_LOAD segments. File size
+excludes proof/build artifacts.
+
+Full scan uses U64_MAX as the divisor, roots 1..=n and n at most
+one billion. No match is possible, and no shortcut replaces the
+native loop; it actually executes n candidate tests. E1 host
+one-worker uses the same bounds and divisor; native miss is 0,
+host miss is none. Three interleaved launch-to-exit wall times
+per implementation at each n; median milliseconds:
+
+| Candidates | E3 native | E1 host (1 worker) | Native/host time ratio |
+| ---: | ---: | ---: | ---: |
+| 10,000,000 | 36.968 | 46.064 | 0.80 |
+| 100,000,000 | 294.166 | 305.200 | 0.96 |
+| 1,000,000,000 | 3,208.827 | 2,892.720 | 1.11 |
+
+Separate process runs sample /proc status at 5 ms intervals:
+
+| Candidates | Native observed HWM (KiB) | Host observed HWM (KiB) | Native VmSize (KiB) | Host VmSize (KiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000,000 | 16 | 1,376 | 172 | 4,004 |
+| 100,000,000 | 16 | 1,304 | 172 | 4,004 |
+| 1,000,000,000 | 16 | 1,312 | 172 | 4,004 |
+
+All samples observed one thread. At one billion candidates the native
+observed resident high-water counter is 98.78% lower (82x smaller),
+while native wall time is about 11% longer. Working state is register
+only; wrappers have fixed scratch storage. VmSize includes virtual
+mappings/reservations, HWM is kernel accounting sampled during the run,
+not a guarantee of exact physical usage; short-lived peaks may be
+missed. Real elapsed times vary on shared hardware. This is not a
+general comparison against optimized Rust or Rayon applications.
+
+Three builds and verifications, five boundary/first-match result
+checks, 18 timed full scans and six additional sampled-memory full
+scans passed. In the divisor-9999 case the first hit is root 3333
+(square 11,108,889); a billion-item upper bound does not mean a
+billion iterations for that case.
+
+Reproduce with:
+```sh
+cargo build --release --locked -p niyam-cli
+NIYAM_LEAN=/path/to/lean python3 benchmarks/native-stream.py target/release/niyam
+```
+Raw data: benchmarks/native-stream-linux-x86_64.tsv.

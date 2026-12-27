@@ -14,6 +14,31 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args
         .first()
+        .is_some_and(|cmd| cmd == "build-stream-machine" || cmd == "verify-stream-machine")
+    {
+        if args.len() != 3 {
+            return Err("E_USAGE: niyam build-stream-machine <file> <max-bytes> | verify-stream-machine <bundle> <max-bytes>".into());
+        }
+        let path = Path::new(&args[1]);
+        let budget = tiny::budget(&args[2])?;
+        if args[0] == "verify-stream-machine" {
+            input_loop::verify_stream(path, budget)?;
+            eprintln!(
+                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact regenerated ELF; CPU/source/region/adapters trusted"
+            );
+        } else {
+            let source = native::read_source(path, 65_536)?;
+            let proof = niyam_proof::check_native_stream(&source)?;
+            let bundle = input_loop::build_stream(&proof, budget)?;
+            eprintln!(
+                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact size; CPU/source/region/adapters trusted"
+            );
+            println!("{}", bundle.display());
+        }
+        return Ok(());
+    }
+    if args
+        .first()
         .is_some_and(|cmd| cmd == "dag-check" || cmd == "dag-eval")
     {
         let checking = args[0] == "dag-check";
@@ -436,7 +461,7 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.len() != 2 {
-        return Err("E_USAGE: niyam dag-check <file.nym> | dag-eval <file.nym> [scalar args...] | dag-run <file.nydag> | stream-square <lo> <hi> <divisor> <workers|symbolic|auto> | build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
+        return Err("E_USAGE: niyam build-stream-machine <file> <max-bytes> | verify-stream-machine <bundle> <max-bytes> | dag-check <file.nym> | dag-eval <file.nym> [scalar args...] | dag-run <file.nydag> | stream-square <lo> <hi> <divisor> <workers|symbolic|auto> | build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>".into());
     }
     let path = Path::new(&args[1]);
     if args[0] == "verify" {
