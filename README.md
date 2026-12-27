@@ -6,24 +6,24 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.7 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 + E1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — M8.7
+## Verified implementation results — E1
 
-Local M8.7 candidate: **42/42 standard Rust tests passed**; the new explicit exact-decoder proof test and native integration/tamper test passed. **18 generic heap-model theorems are axiom-free.** Formatting and Clippy passed. Both native failure paths were exercised independently. Full M8.7 regression and GitHub CI are pending.
+Local E1 candidate: **48/48 standard Rust test functions passed**, formatting and Clippy passed, and **84/84 checked benchmark launches passed**. The experimental execution-model Lean check passed (26 theorems: 10 axiom-free, 16 using only standard `propext`). The prior strict axiom-free compilation policy is unchanged. Full local ignored regression and new GitHub CI are pending.
 
-### Completed CI baseline — M8.6
+### Completed CI baseline — M8.7
 
-Latest completed [GitHub Actions verification (PR #21, M8.6)](https://github.com/blockmandev/Niyam/actions/runs/52047487410), with pinned Rust 1.101.0 and Lean 4.19.0:
+Latest completed [GitHub Actions verification (PR #22, M8.7)](https://github.com/blockmandev/Niyam/actions/runs/52048563919), with pinned Rust 1.101.0 and Lean 4.19.0:
 
 | Verification metric | Result |
 | --- | ---: |
-| Standard Rust test functions | 40/40 passed |
-| Explicit integration and proof test functions | 34/34 passed |
-| **Total test functions** | **74/74 passed** |
-| M8.6 named frame-model theorems | 12, no axioms |
+| Standard Rust test functions | 42/42 passed |
+| Explicit integration and proof test functions | 36/36 passed |
+| **Total test functions** | **78/78 passed** |
+| M8.7 named heap-model theorems | 18, no axioms |
 | Rust formatting and Clippy (warnings denied) | Passed |
 | First-party unsafe Rust code | Forbidden |
 
@@ -54,6 +54,10 @@ Latest completed [GitHub Actions verification (PR #21, M8.6)](https://github.com
 | M8.7 dynamic heap executables | 444–446 bytes |
 | M8.7 maximum requested payload | 8,388,608 bytes |
 | M8.7 native allocation/release fault cases | 2/2 passed |
+| E1 host full scan, 1 billion candidates (8 workers) | 683.548 ms median |
+| E1 1-billion-scan one-worker median | 2,770.307 ms |
+| E1 sampled high-water RSS (8 workers, 1 billion) | 1,620–1,680 KiB |
+| E1 Kahn host chain (100,000 nodes) | 86.908 ms median |
 
 Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
 
@@ -105,6 +109,15 @@ These guarantees apply to the abstract closed-trace model, not native heap opera
 
 A runtime input determines the requested mapping size (8 bytes to 8 MiB). An independent Lean ABI-block decoder and abstract lease model check size, initialized last-word access, ownership revocation and cleanup outcomes. Success requires a successful `munmap`; allocation failure exits 3 and release failure exits 4 with no successful output. Actual Linux fault-injection tests passed. The 444–446-byte executables contain no linked allocator. Linux, ISA conformance and exit reclamation remain trusted; this is not a general heap or kernel proof. See [heap-machine specification](HEAP_MACHINE.md).
 
+## Execution graph and bounded-memory streaming — experimental E1
+
+Niyam's separate host research commands execute a checked Kahn DAG plan and deterministic lazy range search, with optional symbolic evaluation for `n*n % 9999 == 0`. No external scheduler or extra Cargo dependencies. One billion actual no-match candidate tests completed in 683.548 ms median with eight workers (4.05x the one-worker median); the sampled high-water RSS was 1,620–1,680 KiB, while virtual address reservations were much larger (530,380 KiB). The original billion-range first-match fixture returns 11,108,889 in sequential, parallel and symbolic modes; the symbolic path checks one candidate. These are host Rust std/OS-thread results, not freestanding Niyam binaries or Rust/Rayon comparisons. Kahn node evaluation is still sequential. See [execution graph specification](EXECUTION_GRAPH.md) and [benchmarks](BENCHMARKS.md).
+
+```sh
+cargo run --release --locked -p niyam-cli -- dag-run examples/execution_diamond.nydag
+cargo run --release --locked -p niyam-cli -- stream-square 1 1000000000 9999 auto
+```
+
 ## Development progress
 
 | Milestone | Status |
@@ -118,6 +131,7 @@ A runtime input determines the requested mapping size (8 bytes to 8 MiB). An ind
 | M6 — Native binary optimization | M6.1 direct ELF prototype |
 | M7 — Verified compiler backend | M7.9 experimental verified bounded repetition; measured sustained runtime |
 | M8 — Developer-defined verified control flow | M8.7 bounded dynamic native heap lease |
+| E — Verified execution and scalability | E1 host DAG and deterministic streaming prototype |
 
 **Next ownership milestone:** extend M8.7 to multiple mappings, general indexing, and ownership cleanup across control-flow paths. Full acceptance gates are defined in [ROADMAP.md](ROADMAP.md).
 

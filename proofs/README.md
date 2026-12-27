@@ -117,3 +117,10 @@ alignment/bounds, ownership revocation, initialized access and distinct
 allocation/release outcomes. Generated exact decoder and outcome theorems
 tie the concrete bytes to the admitted source plan under the abstract
 Linux syscall contract. Not a full ISA or kernel proof. See HEAP_MACHINE.md.
+
+ExecutionGraph.lean (E1 experimental host execution) checks 26 rank,
+partition, least-witness and symbolic optimization theorems. Ten have
+no axioms and sixteen rely only on Lean's standard propext; CI checks
+that exact restricted policy. This does not modify strict profile
+axiom-free admission or prove Rust/parallel machine correspondence.
+See EXECUTION_GRAPH.md.
