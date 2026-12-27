@@ -10,6 +10,18 @@ Niyam is a proposed native systems programming language for AI-assisted and huma
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
+## AI5 — lossless sparse ternary research (standalone benchmark)
+
+Group-occupancy masks omit all-zero five-trit bytes and skip entire
+empty SIMD tiles; sign masks are a second experimental encoding.
+On synthetic 99% random-zero weights, group masking used 85.92%
+fewer raw weight bytes than 2-bit and ran 1.46× faster in the pinned
+single-core benchmark. 120/120 reference comparisons passed; seven
+generic Lean theorems and two axiom-free closed checks passed.
+At lower sparsity, overhead can outweigh the benefits. No real model
+or BitNet comparison and no production backend change.
+See [AI5 research](AI_SPARSE.md).
+
 ## AI4 — cache-aware five-trit research (standalone benchmark)
 
 Packed register lookup and one/two/four-row variants retain 19.97% less
