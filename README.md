@@ -30,8 +30,8 @@ encoded weights and activation preparation, and write disjoint outputs.
 On synthetic 8,192 × 8,192 inputs, 80/80 reference vectors matched.
 Best dense scaling reached 2.525× at eight workers and best clustered
 group-mask scaling 2.123× at four. Eight-worker peak RSS was 160–168
-KiB higher than one worker (same encoded input). Three axiom-free and
-six propext-only mathematical theorems passed. Specialized benchmark,
+KiB higher than one worker (same encoded input). Four axiom-free and
+five propext-only mathematical theorems passed. Specialized benchmark,
 not arbitrary DAG scheduling or complete inference. See [AI6 research](AI_PARALLEL.md).
 
 ## AI5 — lossless sparse ternary research (standalone benchmark)
