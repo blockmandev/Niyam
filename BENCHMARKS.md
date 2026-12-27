@@ -169,3 +169,24 @@ is eliminated. This is a static size/instruction-count result, not a
 measured runtime speedup. The parser and precondition remain guarded.
 Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/input-opt-size.sh`.
 [Raw SHA-256 and output results](benchmarks/input-opt-size-linux-x86_64.tsv).
+
+## M7.6 — proof-checked arithmetic rewriting
+
+Local Linux x86-64, pinned Rust 1.101.0 and Lean 4.19.0. The same sources
+are compiled by the three input profiles, verified, and executed at 41
+and 100, checking expected output against both baseline profiles.
+
+| Demonstration | Guarded M7.4 | No-carry M7.5 | Rewrite M7.6 | Saved vs guarded |
+| --- | ---: | ---: | ---: | ---: |
+| Redundant identity arithmetic | 457 B | 427 B | 387 B | 15.32% |
+| Constant folding | 474 B | 450 B | 426 B | 10.13% |
+| Zero multiplication | 446 B | 434 B | 413 B | 7.40% |
+
+The arithmetic code is simplified while retaining the original input
+contract/guard and the native parser. The 387-byte identity executable
+returns the actual runtime argument. The zero example has a proven
+source precondition even though its computation simplifies to zero.
+These deliberately redundant fixtures demonstrate the optimization, not
+a claim of general native application size or a measured speedup.
+Reproduce: `NIYAM_LEAN=/path/to/lean bash benchmarks/input-rewrite-size.sh`.
+[Raw SHA-256 and output results](benchmarks/input-rewrite-size-linux-x86_64.tsv).

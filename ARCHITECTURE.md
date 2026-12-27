@@ -24,6 +24,12 @@ arithmetic body before omitting its arithmetic fault branches. Runtime
 admission guards, adapters and actual machine encoding remain trusted.
 See INPUT_OPTIMIZATION.md.
 
+The M7.6 rewrite profile first certifies the original source, then proposes
+a rewritten tree and compositional proof witness. Lean validates the exact
+tree transformation, rewritten stack code and abstract word result before
+direct ELF encoding. Native guard and adapter semantics remain trusted.
+See INPUT_REWRITE.md.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).

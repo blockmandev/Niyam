@@ -9,6 +9,7 @@ pub struct CheckedInput {
     text: String,
     guards: Vec<Code>,
     body: Code,
+    tree: Tree,
 }
 impl CheckedInput {
     pub fn source(&self) -> &str {
@@ -24,7 +25,6 @@ impl CheckedInput {
         &self.body
     }
 }
-
 fn seq(a: Code, b: Code) -> Code {
     Code::Seq(Box::new(a), Box::new(b))
 }
@@ -34,25 +34,85 @@ fn visit(fuel: &mut usize) -> Result<(), Diagnostic> {
         .ok_or_else(|| err("E_INPUT_LIMIT", "input expression exceeds 128 AST visits"))?;
     Ok(())
 }
-fn body(
-    e: &Expr,
-    name: &str,
-    depth: usize,
-    fuel: &mut usize,
-) -> Result<(Code, String), Diagnostic> {
+#[derive(Clone)]
+enum Tree {
+    Input,
+    Num(u64),
+    Binary(Op, Box<Tree>, Box<Tree>),
+}
+impl Tree {
+    fn lean(&self) -> String {
+        match self {
+            Self::Input => ".input".into(),
+            Self::Num(n) => format!("(.num {n})"),
+            Self::Binary(o, a, b) => format!(
+                "(.binary .{} {} {})",
+                super::op_name(*o),
+                a.lean(),
+                b.lean()
+            ),
+        }
+    }
+    fn compile(&self, depth: usize) -> Code {
+        match self {
+            Self::Input => Code::Load(depth),
+            Self::Num(n) => Code::Num(*n),
+            Self::Binary(o, a, b) => seq(
+                seq(a.compile(depth), b.compile(depth + 1)),
+                Code::Binary(*o),
+            ),
+        }
+    }
+    // The Rust candidate and its witness are untrusted. Lean checks the exact
+    // original and rewritten trees and the exact emitted stack body.
+    fn rewrite(&self) -> (Self, String) {
+        let Self::Binary(o, left, right) = self else {
+            return (self.clone(), format!("(same {})", self.lean()));
+        };
+        let (a, pa) = left.rewrite();
+        let (b, pb) = right.rewrite();
+        let op = super::op_name(*o);
+        let congr = format!("(NiyamInputRewrite.congr .{op} {pa} {pb})");
+        let rule = match (o, &a, &b) {
+            (op, Self::Num(x), Self::Num(y)) => {
+                let folded = match op {
+                    Op::Add => x.checked_add(*y),
+                    Op::Sub => x.checked_sub(*y),
+                    Op::Mul => x.checked_mul(*y),
+                    _ => None,
+                };
+                folded.map(|n| {
+                    (
+                        Self::Num(n),
+                        format!("(fold .{} {x} {y} {n} rfl)", super::op_name(*op)),
+                    )
+                })
+            }
+            (Op::Add, _, Self::Num(0)) => Some((a.clone(), format!("(add_zero {})", a.lean()))),
+            (Op::Add, Self::Num(0), _) => Some((b.clone(), format!("(zero_add {})", b.lean()))),
+            (Op::Sub, _, Self::Num(0)) => Some((a.clone(), format!("(sub_zero {})", a.lean()))),
+            (Op::Mul, _, Self::Num(1)) => Some((a.clone(), format!("(mul_one {})", a.lean()))),
+            (Op::Mul, Self::Num(1), _) => Some((b.clone(), format!("(one_mul {})", b.lean()))),
+            (Op::Mul, _, Self::Num(0)) => Some((Self::Num(0), format!("(mul_zero {})", a.lean()))),
+            (Op::Mul, Self::Num(0), _) => Some((Self::Num(0), format!("(zero_mul {})", b.lean()))),
+            _ => None,
+        };
+        match rule {
+            Some((t, rule)) => (t, format!("(next {congr} {rule})")),
+            None => (Self::Binary(*o, Box::new(a), Box::new(b)), congr),
+        }
+    }
+}
+fn body(e: &Expr, name: &str, fuel: &mut usize) -> Result<Tree, Diagnostic> {
     visit(fuel)?;
     match &e.kind {
-        ExprKind::Number(n) => Ok((Code::Num(*n), format!("(.num {n})"))),
-        ExprKind::Name(n) if n == name => Ok((Code::Load(depth), ".input".into())),
-        ExprKind::Binary(op @ (Op::Add | Op::Sub | Op::Mul), a, b) => {
-            let (a, ta) = body(a, name, depth, fuel)?;
-            let (b, tb) = body(b, name, depth + 1, fuel)?;
-            let opname = super::op_name(*op);
-            Ok((
-                seq(seq(a, b), Code::Binary(*op)),
-                format!("(.binary .{opname} {ta} {tb})"),
-            ))
-        }
+        ExprKind::Number(n) => Ok(Tree::Num(*n)),
+        ExprKind::Name(n) if n == name => Ok(Tree::Input),
+        ExprKind::Binary(op @ (Op::Add | Op::Sub | Op::Mul), a, b) => Ok(Tree::Binary(
+            *op,
+            Box::new(body(a, name, fuel)?),
+            Box::new(body(b, name, fuel)?),
+        )),
         _ => Err(err(
             "E_INPUT_SCOPE",
             "only U64 parameter and +, -, * expressions are supported",
@@ -104,7 +164,9 @@ pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
     if let Some(e) = &f.requires {
         guards(e, name, &mut pre, &mut fuel)?;
     }
-    let (code, tree) = body(&f.body.result, name, 0, &mut fuel)?;
+    let tree = body(&f.body.result, name, &mut fuel)?;
+    let code = tree.compile(0);
+    let tree_text = tree.lean();
     let code_text = code.lean();
     let universal = universal::generate(f, 0)?;
     let stack_model = include_str!("../../../proofs/Runtime.lean");
@@ -118,7 +180,7 @@ open Niyam
 set_option maxRecDepth 1024
 set_option maxHeartbeats 200000
 {universal}
-def inputTree : NiyamInput.Tree := {tree}
+def inputTree : NiyamInput.Tree := {tree_text}
 def inputCode : NiyamRuntime.Code := {code_text}
 theorem input_source : NiyamInput.source inputTree = helper0_body := rfl
 theorem input_compile : NiyamInput.compile inputTree 0 = inputCode := rfl
@@ -156,6 +218,7 @@ end NiyamInputGenerated
         text,
         guards: pre,
         body: code,
+        tree,
     })
 }
 
@@ -223,4 +286,137 @@ end NiyamInputOptimizationGenerated
         ],
     )?;
     Ok(CheckedOptimizedInput { input, text })
+}
+
+// A separate profile: original source is certified before proposing the
+// rewrite. Neither the rewritten tree nor its stack body is publicly mutable.
+pub struct CheckedRewrittenInput {
+    input: CheckedInput,
+    body: Code,
+    text: String,
+}
+impl CheckedRewrittenInput {
+    pub fn input(&self) -> &CheckedInput {
+        &self.input
+    }
+    pub fn body(&self) -> &Code {
+        &self.body
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+pub fn check_rewritten_input(source: &str) -> Result<CheckedRewrittenInput, Diagnostic> {
+    let input = check_input(source)?;
+    let (tree, witness) = input.tree.rewrite();
+    let body = tree.compile(0);
+    let tree_text = tree.lean();
+    let code_text = body.lean();
+    let text = format!(
+        r#"{}
+{}
+{}
+{}
+namespace NiyamInputRewriteGenerated
+open Niyam NiyamRuntime NiyamInputGenerated NiyamInputRewrite
+set_option maxRecDepth 2048
+set_option maxHeartbeats 400000
+def rewrittenTree : NiyamInput.Tree := {tree_text}
+def rewrittenCode : NiyamRuntime.Code := {code_text}
+theorem rewrite_ok : Preserves inputTree rewrittenTree := {witness}
+theorem rewrite_compile : NiyamInput.compile rewrittenTree 0 = rewrittenCode := rfl
+theorem rewritten_ok (a : Fin limit)
+    (hp : specEval [.num a.val] helper0_pre = .ok (.boolean true)) :
+    ∃ n : Fin limit,
+      NiyamRuntime.run inputCode [.num a] = .ok [.num n, .num a] ∧
+      NiyamRuntime.run rewrittenCode [.num a] = .ok [.num n, .num a] ∧
+      NiyamInputOptimize.unchecked rewrittenCode [a.val] = some ([n.val, a.val], true) ∧
+      specEval [.num n.val, .num a.val] helper0_post = .ok (.boolean true) := by
+  obtain ⟨n, hn, post⟩ := (helper0_ok a).2.2.2.2 hp
+  have original : evalIn [.num a] (NiyamInput.source inputTree) = .ok (.num n) := by rw [input_source]; exact hn
+  have rewritten := rewrite_ok a n original
+  have hc := NiyamInput.compile_correct inputTree [] (.num a) (.num n) original
+  change NiyamRuntime.run (NiyamInput.compile inputTree 0) [.num a] = .ok [.num n, .num a] at hc
+  rw [input_compile] at hc
+  have hr := NiyamInput.compile_correct rewrittenTree [] (.num a) (.num n) rewritten
+  change NiyamRuntime.run (NiyamInput.compile rewrittenTree 0) [.num a] = .ok [.num n, .num a] at hr
+  rw [rewrite_compile] at hr
+  have hu := NiyamInputOptimize.unchecked_correct rewrittenTree [] a n rewritten
+  change NiyamInputOptimize.unchecked (NiyamInput.compile rewrittenTree 0) [a.val] = some ([n.val, a.val], true) at hu
+  rw [rewrite_compile] at hu
+  exact ⟨n, hc, hr, hu, post⟩
+#print axioms rewrite_ok
+#print axioms rewrite_compile
+#print axioms rewritten_ok
+end NiyamInputRewriteGenerated
+"#,
+        input.text(),
+        include_str!("../../../proofs/Native.lean"),
+        include_str!("../../../proofs/InputOptimize.lean"),
+        include_str!("../../../proofs/InputRewrite.lean")
+    );
+    if text.len() > 524_288 {
+        return Err(err("E_LIMIT", "generated rewrite proof exceeds size limit"));
+    }
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_reports(
+        &text,
+        &lean,
+        &[
+            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+            "'NiyamInputRewrite.same' does not depend on any axioms",
+            "'NiyamInputRewrite.next' does not depend on any axioms",
+            "'NiyamInputRewrite.eval_pair' does not depend on any axioms",
+            "'NiyamInputRewrite.congr' does not depend on any axioms",
+            "'NiyamInputRewrite.checked_fin' does not depend on any axioms",
+            "'NiyamInputRewrite.right_rule' does not depend on any axioms",
+            "'NiyamInputRewrite.left_rule' does not depend on any axioms",
+            "'NiyamInputRewrite.add_zero' does not depend on any axioms",
+            "'NiyamInputRewrite.zero_add' does not depend on any axioms",
+            "'NiyamInputRewrite.sub_zero' does not depend on any axioms",
+            "'NiyamInputRewrite.mul_one' does not depend on any axioms",
+            "'NiyamInputRewrite.one_mul' does not depend on any axioms",
+            "'NiyamInputRewrite.mul_zero' does not depend on any axioms",
+            "'NiyamInputRewrite.zero_mul' does not depend on any axioms",
+            "'NiyamInputRewrite.fold' does not depend on any axioms",
+            "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
+            "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
+            "'NiyamInputRewriteGenerated.rewrite_compile' does not depend on any axioms",
+            "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
+        ],
+    )?;
+    Ok(CheckedRewrittenInput { input, body, text })
+}
+
+#[cfg(test)]
+mod rewrite_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn kernel_rejects_false_rewrite_witness() {
+        let src = "fn main(x: U64) -> U64 { (x + 0) * 1 }";
+        let checked = check_rewritten_input(src).unwrap();
+        let mut mutated = String::new();
+        for line in checked.text().lines() {
+            if line.starts_with("theorem rewrite_ok :") {
+                mutated.push_str(
+                    "theorem rewrite_ok : Preserves inputTree rewrittenTree := same inputTree\n",
+                );
+            } else {
+                mutated.push_str(line);
+                mutated.push('\n');
+            }
+        }
+        let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+        assert!(
+            check_reports(
+                &mutated,
+                &lean,
+                &["'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms"]
+            )
+            .is_err()
+        );
+    }
 }
