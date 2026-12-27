@@ -25,7 +25,7 @@ The experimental native-checked profile adds an independent Lean decoder of actu
 5. Obligation generator emits definedness, safety, callee preconditions, postconditions and termination obligations. Proof search uses Lean tactics and optionally Z3; neither an AI response nor a bare SMT verdict is a certificate.
 6. Independent checker validates proof terms with a pinned Lean kernel and reviewed axiom policy. Reject unknown/timeout/unsupported cases. Return structured checked coverage and model hashes, not just a boolean.
 7. Rust emitter generates semantics-preserving code using checked operations until check removal is explicitly justified. Compile via pinned rustc/Cargo using argument arrays, clean build directories, and controlled environment. A runner exposes value separately from OS exit status; do not truncate U64 results into process codes. Any output adapter is trusted platform glue.
-8. Emit executable and separate build manifest/certificate bundle with hashes of source, IR, proof terms, model, compiler, flags, target and binary. Binary hash binds provenance only; source proofs do not yet prove machine code.
+8. Emit executable and separate build manifest/certificate bundle with hashes of source, IR, proof terms, model, compiler, flags, target and binary. Binary hashes record provenance only; they cannot authenticate a mutable bundle. The Rust-backed verify command independently rebuilds regenerated Rust in a private directory and requires exact executable bytes. Rust and the system linker remain trusted; this is not a machine-code correctness proof.
 
 ```mermaid
 flowchart TD

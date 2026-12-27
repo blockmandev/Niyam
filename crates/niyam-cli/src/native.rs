@@ -51,7 +51,7 @@ pub(crate) fn digest(path: &Path) -> Result<String> {
 }
 fn manifest(dir: &Path) -> Result<String> {
     let mut s = format!(
-        "niyam-bundle-v2\nverification=source-model-main-and-universal-numeric-helpers\nrust={RUST}\nlean=4.19.0-6caaee842e94\ntarget=x86_64-unknown-linux-gnu\n"
+        "niyam-bundle-v3\nverification=source-model-main-and-universal-numeric-helpers-and-exact-rebuild\nrust={RUST}\nlean=4.19.0-6caaee842e94\ntarget=x86_64-unknown-linux-gnu\n"
     );
     for file in FILES {
         s.push_str(&format!("{file}={}\n", digest(&dir.join(file))?));
@@ -74,6 +74,55 @@ fn rust_command() -> Command {
     cmd
 }
 
+fn compile_native(dir: &Path) -> Result<()> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err("E_TARGET: only Linux x86-64 is supported".into());
+    }
+    let version = rust_command().arg("--version").output()?;
+    if !version.status.success() || !String::from_utf8_lossy(&version.stdout).starts_with(RUST_ID) {
+        return Err("E_TOOLCHAIN: pinned Rust 1.101.0 required".into());
+    }
+    let canonical = dir.canonicalize()?;
+    let remap = format!("--remap-path-prefix={}=/niyam", canonical.display());
+    // Compile only regenerated source in a private directory. Stable relative
+    // filenames, crate name and path remapping avoid scratch-path variation.
+    let output = rust_command()
+        .current_dir(&canonical)
+        .arg(remap)
+        .args([
+            "--edition=2024",
+            "--crate-name=niyam_program",
+            "--target=x86_64-unknown-linux-gnu",
+            "-C",
+            "opt-level=z",
+            "-C",
+            "strip=symbols",
+            "-C",
+            "panic=abort",
+        ])
+        .arg("native.rs")
+        .arg("-o")
+        .arg("program")
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("E_CODEGEN: {}", String::from_utf8_lossy(&output.stderr)).into());
+    }
+    Ok(())
+}
+
+fn binary_bytes(path: &Path) -> Result<Vec<u8>> {
+    const MAX: u64 = 64 * 1024 * 1024;
+    regular_file(path, MAX)?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX {
+        return Err("E_LIMIT: native executable size limit".into());
+    }
+    Ok(bytes)
+}
+
 pub fn build(proof: &CheckedProof) -> Result<PathBuf> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err("E_TARGET: only Linux x86-64 is supported".into());
@@ -85,28 +134,7 @@ pub fn build(proof: &CheckedProof) -> Result<PathBuf> {
     fs::write(dir.join("program.nym"), proof.source())?;
     fs::write(dir.join("proof.lean"), proof.text())?;
     fs::write(dir.join("native.rs"), native_source(proof.value()))?;
-    let version = rust_command().arg("--version").output()?;
-    if !version.status.success() || !String::from_utf8_lossy(&version.stdout).starts_with(RUST_ID) {
-        return Err("E_TOOLCHAIN: pinned Rust 1.101.0 required".into());
-    }
-    let output = rust_command()
-        .args([
-            "--edition=2024",
-            "--target=x86_64-unknown-linux-gnu",
-            "-C",
-            "opt-level=z",
-            "-C",
-            "strip=symbols",
-            "-C",
-            "panic=abort",
-        ])
-        .arg(dir.join("native.rs"))
-        .arg("-o")
-        .arg(dir.join("program"))
-        .output()?;
-    if !output.status.success() {
-        return Err(format!("E_CODEGEN: {}", String::from_utf8_lossy(&output.stderr)).into());
-    }
+    compile_native(dir)?;
     fs::write(dir.join("manifest.txt"), manifest(dir)?)?;
     // Unique paths; failed stages never publish or replace an earlier successful build.
     let name = dir
@@ -150,9 +178,20 @@ pub fn verify(bundle: &Path) -> Result<()> {
     if proof.text() != proof_text || native_source(proof.value()) != rust_text {
         return Err("E_BUNDLE: source, regenerated proof or emitter mismatch".into());
     }
-    // Provenance/integrity only. A digest is not a theorem about the executable.
+    // Manifest hashes are provenance only, not an authentication root. Never
+    // compile the supplied native.rs or execute the supplied program.
+
     if manifest(bundle)? != manifest_text {
         return Err("E_BUNDLE: recorded artifact hash mismatch".into());
+    }
+    let rebuilt = Scratch::create(&std::env::temp_dir(), "niyam-verify-rebuild")?;
+    fs::write(
+        rebuilt.path().join("native.rs"),
+        native_source(proof.value()),
+    )?;
+    compile_native(rebuilt.path())?;
+    if binary_bytes(&rebuilt.path().join("program"))? != binary_bytes(&bundle.join("program"))? {
+        return Err("E_NATIVE_BYTES: executable differs from independently rebuilt bytes".into());
     }
     Ok(())
 }

@@ -204,7 +204,7 @@ NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- build examples/unive
 NIYAM_LEAN=/path/to/lean cargo run --locked -p niyam-cli -- verify target/niyam/build-...
 ```
 
-The result is 42. Builds publish source, generated Lean theorem (including universal helper theorems), Rust constant-result emitter, native executable and SHA-256 provenance manifest. Verify replays the proof, regenerates expected text and checks hashes; it is not a native binary equivalence theorem or authenticated signature. The separate eval command is explicitly unverified. See [implementation status](IMPLEMENTATION.md), [proof model](proofs/README.md) and [universal subset specification](UNIVERSAL_PROOFS.md).
+The result is 42. Builds publish source, generated Lean theorem (including universal helper theorems), Rust constant-result emitter, native executable and SHA-256 provenance manifest. Verify replays the proof, regenerates Rust in a private scratch directory, independently rebuilds with the pinned Rust compiler and compares exact executable bytes in addition to checking hashes. A replaced executable and rewritten manifest digest are rejected. This is reproducible-build validation, not a native binary equivalence theorem or authenticated signature. Rebuild legacy v2 bundles; the v3 format requires matching build and verification toolchains/linkers. Bundles include source and proof, not zero-knowledge proofs; do not share full bundles to conceal source. The separate eval command is explicitly unverified. See [implementation status](IMPLEMENTATION.md), [proof model](proofs/README.md) and [universal subset specification](UNIVERSAL_PROOFS.md).
 
 ## First milestone
 

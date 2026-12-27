@@ -173,3 +173,24 @@ verification, generic translation preservation or native allocation
 verification. The proof does not cover general control flow, the loader or
 output adapter; native decoder semantics, real stack mapping, parser,
 serialization, OS and toolchain remain trust assumptions. No human audit.
+
+
+## Rust bundle verification security fix
+
+The previous v2 Rust-backed verify command checked a hash in the same
+mutable bundle, so a substituted program and updated manifest could pass.
+The v3 format uses the same pinned Rust compilation function during build
+and verification. The verifier compiles freshly regenerated Rust in a
+private scratch directory with relative source/output names, a stable
+crate name and path remapping, then compares the exact bounded executable
+bytes. The supplied program is never executed by verification. Manifest
+hashes remain consistency records, not an external authentication root.
+Legacy v2 bundles must be rebuilt. Compiler, linker, OS and local tool
+selection remain trusted; cross-host reproducibility is not guaranteed.
+This does not authenticate a publisher or prove machine-code semantics,
+and proof bundles disclose source and are not zero-knowledge proofs.
+
+Regression: replace the executable with an executable shell script and
+recompute its manifest hash. Verification must fail with E_NATIVE_BYTES,
+without printing PASS or executing the script. Independently built
+executables must be identical on the supported test host.
