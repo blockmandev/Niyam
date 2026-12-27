@@ -1521,3 +1521,124 @@ fn while_machine_native_and_tamper() {
             .success()
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn stack_machine_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-stack-test").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/stack_locals.nym"
+    );
+    let wide = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/stack_word_boundary.nym"
+    );
+    let built = cli(&["build-stack-machine", src, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let rel = String::from_utf8(built.stdout).unwrap();
+    let bundle = rel.trim();
+    assert!(
+        cli(&["verify-stack-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    for n in [0u64, 1, 49, 50, 51, 10000000] {
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(
+            out.stdout,
+            format!("{}\n", if n < 50 { n + 3 } else { n }).as_bytes()
+        );
+    }
+    for arg in ["-1", "10000001", "18446744073709551616"] {
+        assert_eq!(
+            Command::new(&exe).arg(arg).output().unwrap().status.code(),
+            Some(2)
+        );
+    }
+    let built = cli(&["build-stack-machine", wide, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let w = String::from_utf8(built.stdout).unwrap();
+    assert!(
+        cli(&["verify-stack-machine", w.trim(), "512"])
+            .status
+            .success()
+    );
+    let large = tmp.path().join(w.trim()).join("program");
+    for n in [0u64, 8, 9, 10, u64::MAX - 1] {
+        let out = Command::new(&large).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(
+            out.stdout,
+            format!("{}\n", if n + 1 < 10 { n } else { n + 1 }).as_bytes()
+        );
+    }
+    assert_eq!(
+        Command::new(&large)
+            .arg(u64::MAX.to_string())
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let mut mutated = original.clone();
+    let pos = mutated
+        .windows(5)
+        .position(|x| x == [0x48, 0x89, 0x44, 0x24, 8])
+        .unwrap();
+    mutated[pos + 4] = 16; // forged out-of-frame store
+    std::fs::write(&exe, &mutated).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let text = String::from_utf8(hash.stdout).unwrap();
+    let hash = text.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|s| {
+            if s.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{s}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let reject = cli(&["verify-stack-machine", bundle, "512"]);
+    assert!(!reject.status.success());
+    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(
+        cli(&["verify-stack-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
+    assert!(
+        !cli(&["verify-stack-machine", bundle, "512"])
+            .status
+            .success()
+    );
+}

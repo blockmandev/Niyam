@@ -1,0 +1,8 @@
+fn main(n: U64) -> U64
+    requires n <= 18446744073709551614
+    ensures result <= 18446744073709551615
+{
+    let original = n;
+    let raised = original + 1;
+    if raised < 10 { original } else { raised }
+}

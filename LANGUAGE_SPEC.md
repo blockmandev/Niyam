@@ -112,3 +112,11 @@ The build-while-machine / verify-while-machine commands accept exactly
 the M8.3 source grammar, and construct an additional decoded instruction
 model correspondence theorem. No source syntax or runtime semantics
 change. See [WHILE_MACHINE.md](WHILE_MACHINE.md) for the trust boundary.
+
+## Experimental M8.5 stack-machine profile (not v0.1 core)
+
+The build-stack-machine / verify-stack-machine commands admit a
+restricted ordinary two-local U64 program and conditional local
+return with a bounded precondition and postcondition. See
+[STACK_MACHINE.md](STACK_MACHINE.md) for precise grammar, native
+frame semantics and trust boundaries.

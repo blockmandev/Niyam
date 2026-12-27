@@ -1,0 +1,8 @@
+fn main(n: U64) -> U64
+    requires n <= 10000000
+    ensures result <= 10000003
+{
+    let saved = n;
+    let raised = saved + 3;
+    if saved < 50 { raised } else { saved }
+}

@@ -350,3 +350,12 @@ Lean proves a finite sequence of deterministic checked register/flag
 steps agrees with the abstract iteration count and preserves RSP. The
 source bridge, core region, hardware conformance and I/O remain trusted.
 Prior while certificates and ELF bytes are unchanged. See WHILE_MACHINE.md.
+
+## M8.5 — decoded bounded stack memory
+
+The separate stack-machine profile emits a 16-byte two-local stack
+frame, stores, loads, checked-model addition, conditional result and
+a shared release. The independent Lean decoder and instruction-model
+safe trace prove per-access ownership, bounds, initialization and
+cleanup. Source/region bridge, actual stack backing and adapters are
+trusted. See STACK_MACHINE.md.
