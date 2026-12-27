@@ -122,3 +122,13 @@ bounded KV cache, tokenizer and model loading.
 AI4: real-model reference parity, actual tokens/s, RSS, and accuracy
 benchmarks; AI5: verified speculative decoding and hardware variants.
 No full model inference or quantum computation is implemented in AI1.
+
+## IO1 — M8 compact backend hardening
+
+Implemented shared compact decimal I/O certificate, independent exact
+ELF/header and instruction decoding, axiom-free parser block and
+printer digit-loop proofs, malformed/overflow cases and printer mutation
+regression. Future: individual instruction-step semantics for all
+parser/setup/exit paths, composition with verified guards and computation,
+legacy and AI tensor input/output, stronger kernel/loader models.
+Does not replace M8.8/M8.9 ownership milestones. See NATIVE_IO.md.

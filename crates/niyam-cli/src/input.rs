@@ -61,15 +61,19 @@ fn manifest(dir: &Path, len: usize, budget: u64, certificate: Certificate<'_>) -
     }
     if matches!(certificate, Certificate::Compact(_)) {
         text = text
-            .replace("niyam-input-v1", "niyam-input-compact-v1")
+            .replace("niyam-input-v1", "niyam-input-compact-v2")
             .replace(
                 "universal-source-and-stack-body-and-size",
                 "universal-source-and-rewrite-and-selected-plan-and-no-carry-and-size",
             )
             .replace(
                 "direct-elf-input-and-output-adapters-trusted",
-                "compact-direct-elf-encoder-and-adapters-trusted",
+                "compact-direct-elf-encoder-decimal-adapters-decoded-block-model-abi-trusted",
             );
+    }
+    if matches!(certificate, Certificate::Compact(_)) {
+        text.push_str("io=independent-decoded-parser-printer-block-model\n");
+        text.push_str(&format!("io.lean={}\n", digest(&dir.join("io.lean"))?));
     }
     if let Some((file, _)) = certificate.file() {
         text.push_str(&format!("{file}={}\n", digest(&dir.join(file))?));
@@ -118,6 +122,11 @@ fn build_files(
     budget: u64,
 ) -> Result<PathBuf> {
     let size = niyam_proof::check_binary_size(&image, budget)?;
+    let io = if matches!(certificate, Certificate::Compact(_)) {
+        Some(niyam_proof::check_compact_io(&image)?)
+    } else {
+        None
+    };
     let root = PathBuf::from("target/niyam");
     fs::create_dir_all(&root)?;
     let stage = Scratch::create(&root, ".input-stage")?;
@@ -128,6 +137,9 @@ fn build_files(
         fs::write(dir.join(file), text)?;
     }
     fs::write(dir.join("size.lean"), size)?;
+    if let Some(io) = io {
+        fs::write(dir.join("io.lean"), io)?;
+    }
     let path = dir.join("program");
     fs::write(&path, &image)?;
     #[cfg(unix)]
@@ -224,6 +236,14 @@ fn verify_files(
         && read_source(&dir.join(file), 524_288)? != text
     {
         return Err("E_BUNDLE: optimization proof mismatch".into());
+    }
+    if matches!(certificate, Certificate::Compact(_)) {
+        let io = niyam_proof::check_compact_io(&actual)?;
+        if read_source(&dir.join("io.lean"), 262_144)? != io {
+            return Err("E_BUNDLE: compact I/O proof mismatch".into());
+        }
+    } else if dir.join("io.lean").symlink_metadata().is_ok() {
+        return Err("E_BUNDLE: unexpected compact I/O proof".into());
     }
     let size = niyam_proof::check_binary_size(&actual, budget)?;
     if read_source(&dir.join("input.lean"), 262_144)? != proof.text()

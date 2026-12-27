@@ -169,3 +169,12 @@ by two-bit packed ternary weights, producing i32 dot products.
 The shape and format are fixed; no general tensor types, arbitrary
 kernel syntax, model inference or strict native semantic proof
 are admitted. See AI_KERNEL.md for exact layout and contracts.
+
+## IO1 compact decimal executable ABI
+
+All compact profiles now require a checked common adapter: exactly one
+decimal argv input of 1–20 ASCII digits representing a U64 (leading
+zeros accepted); rejection on malformed/overflow input. Successful
+results print canonical unsigned decimal followed by LF. The decoded
+write requests stdout and reports success if the returned byte count
+matches. Model and trust boundaries: NATIVE_IO.md.

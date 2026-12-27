@@ -1,6 +1,8 @@
 //! M7.7 compact direct ELF: selected arithmetic plan and minimal native
 //! argv/U64/decimal stdout/exit routines. The plan is Lean checked; actual
-//! opcodes, register usage, admission and platform adapters remain trusted.
+//! calculation opcodes/register usage and admission guards remain profile-specific.
+//! All compact builds independently decode the common decimal adapters;
+//! CPU/ABI conformance and the source/calculation boundary remain trusted.
 use crate::tiny;
 use niyam_proof::{
     CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedHeap, CheckedLoop,
@@ -506,7 +508,7 @@ fn while_plan_image(
 
 /// Native M8.5 calculation region: allocate two stack slots, initialize,
 /// load both branches, and share one release. The exact bytes are checked
-/// independently by Lean; the surrounding adapters are not in this region.
+/// independently by Lean; shared I/O is certified separately.
 pub(crate) fn stack_image(proof: &CheckedStack) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
     stack_plan_image(proof.plan())
 }
@@ -1083,6 +1085,91 @@ mod tests {
                 x,
                 x.wrapping_mul(x)
                     .wrapping_sub(x.wrapping_mul(3).wrapping_add(x.wrapping_add(2))),
+            );
+        }
+    }
+
+    #[test]
+    fn decimal_io_native_roundtrip_boundaries() {
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-io-reference").unwrap();
+        let path = temp.path().join("program");
+        program(&path, &[], &CompactPlan::Input);
+        let mut values = vec![0, 1, u64::MAX, u64::MAX - 1];
+        for pow in 1..=19 {
+            let n = 10u64.pow(pow);
+            values.extend([n - 1, n, n + 1]);
+        }
+        let mut random = 0x5136_2048_aca7_b339u64;
+        for _ in 0..128 {
+            random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+            values.push(random);
+        }
+        for n in values {
+            run(&path, n, n);
+            let padded = format!("{n:020}");
+            let out = execute(Command::new(&path).arg(padded));
+            assert!(out.status.success());
+            assert_eq!(out.stdout, format!("{n}\n").as_bytes());
+        }
+        for arg in [
+            "18446744073709551616",
+            "99999999999999999999",
+            "184467440737095516150",
+            "000000000000000000000",
+            "00000000000000000000x",
+            "1\n",
+            "1\t",
+            "0x01",
+            "18446744073709551620",
+            "018446744073709551615",
+        ] {
+            let out = execute(Command::new(&path).arg(arg));
+            assert_eq!(out.status.code(), Some(2), "{arg:?}");
+            assert!(out.stdout.is_empty());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires pinned Lean: independent pre-publication adapter check"]
+    fn decimal_io_mutated_emitter_bytes_fail_proof() {
+        let original = image_plan(&[], &CompactPlan::Input).unwrap();
+        assert_eq!(original.len(), 317);
+        let cert = niyam_proof::check_compact_io(&original).unwrap();
+        assert!(cert.contains("theorem exact_io_decode"));
+        assert!(cert.contains("theorem printer_ok"));
+        let parser = tiny::ENTRY as usize;
+        let printer = original.len() - 64;
+        let temp = Scratch::create(&std::env::temp_dir(), "niyam-io-bad-printer").unwrap();
+        let path = temp.path().join("program");
+        // Corrupt the ADD DL,48 instruction before a bundle is published.
+        let mut bad = original.clone();
+        bad[printer + 25] = 49;
+        crate::test_native::install(&path, &bad);
+        let out = execute(Command::new(&path).arg("42"));
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"53\n");
+        assert_eq!(
+            niyam_proof::check_compact_io(&bad).unwrap_err().code,
+            "E_PROOF_REJECTED"
+        );
+        for (offset, byte) in [
+            (parser + 14, 3),    // argc
+            (parser + 40, 21),   // digit count
+            (parser + 45, 47),   // ASCII subtraction
+            (parser + 58, 198),  // overflow branch displacement
+            (printer + 16, 9),   // decimal divisor
+            (printer + 11, 13),  // newline
+            (printer + 35, 237), // backwards branch
+            (printer + 44, 2),   // write syscall
+            (24, 177),           // ELF entry
+        ] {
+            let mut changed = original.clone();
+            assert_ne!(changed[offset], byte);
+            changed[offset] = byte;
+            assert_eq!(
+                niyam_proof::check_compact_io(&changed).unwrap_err().code,
+                "E_PROOF_REJECTED",
+                "offset {offset}"
             );
         }
     }
