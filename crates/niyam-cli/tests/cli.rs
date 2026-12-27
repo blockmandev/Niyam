@@ -1751,3 +1751,92 @@ fn frame_machine_native_and_tamper() {
             .success()
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn heap_machine_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-heap-test").unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/heap_word.nym");
+    let built = cli(&["build-heap-machine", src, "512"]);
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let rel = String::from_utf8(built.stdout).unwrap();
+    let bundle = rel.trim();
+    assert!(
+        cli(&["verify-heap-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    let dir = tmp.path().join(bundle);
+    let exe = dir.join("program");
+    for n in [0u64, 1, 511, 512, 513, 1048575] {
+        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, format!("{}\n", n + 7).as_bytes());
+    }
+    let invalid = Command::new(&exe).arg("1048576").output().unwrap();
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    // Real address-space exhaustion on the Linux runner. The executable
+    // starts at 4 MiB but its requested 8 MiB mapping cannot fit.
+    let failed = Command::new("prlimit")
+        .arg("--as=4194304")
+        .arg("--")
+        .arg(&exe)
+        .arg("1048575")
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(3));
+    assert!(failed.stdout.is_empty());
+    let original = std::fs::read(&exe).unwrap();
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let mut modified = original.clone();
+    let pos = modified
+        .windows(7)
+        .position(|x| x == [0xb8, 11, 0, 0, 0, 0x0f, 5])
+        .unwrap();
+    modified[pos + 1] = 9; // forged munmap -> mmap
+    std::fs::write(&exe, &modified).unwrap();
+    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
+    let text = String::from_utf8(hash.stdout).unwrap();
+    let hash = text.split_whitespace().next().unwrap();
+    let forged = record
+        .lines()
+        .map(|s| {
+            if s.starts_with("program=") {
+                format!("program={hash}\n")
+            } else {
+                format!("{s}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    let rejected = cli(&["verify-heap-machine", bundle, "512"]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_NATIVE_BYTES"));
+    std::fs::write(&exe, original).unwrap();
+    std::fs::write(&manifest, record).unwrap();
+    assert!(
+        cli(&["verify-heap-machine", bundle, "512"])
+            .status
+            .success()
+    );
+    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
+    assert!(
+        !cli(&["verify-heap-machine", bundle, "512"])
+            .status
+            .success()
+    );
+}

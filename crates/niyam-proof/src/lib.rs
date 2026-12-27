@@ -6,6 +6,8 @@ mod binary_size;
 pub use binary_size::check_binary_size;
 mod custom_loop;
 mod frame_machine;
+mod heap_machine;
+pub use heap_machine::{CheckedHeap, check_heap};
 mod input;
 mod input_loop;
 mod pair_loop;

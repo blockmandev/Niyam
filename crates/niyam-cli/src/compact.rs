@@ -3,9 +3,9 @@
 //! opcodes, register usage, admission and platform adapters remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedLoop, CheckedPairLoop,
-    CheckedStack, CheckedWhile, CompactPlan, FrameOp, LoopPlan, LoopStep, LoopTree, PairAction,
-    PairSide, PairStep, StackPlan, StackSlot, runtime::Code,
+    CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedHeap, CheckedLoop,
+    CheckedPairLoop, CheckedStack, CheckedWhile, CompactPlan, FrameOp, LoopPlan, LoopStep,
+    LoopTree, PairAction, PairSide, PairStep, StackPlan, StackSlot, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -591,6 +591,66 @@ fn frame_plan_image(
         (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
     ))
 }
+/// M8.7: direct Linux mmap/munmap ABI block. R12 saves input, R13
+/// requested byte length, R14 base, R15 checked last-word address.
+/// The exact block bytes and source-bound ownership model are checked
+/// independently; actual kernel/CPU behavior remains trusted.
+pub(crate) fn heap_image(proof: &CheckedHeap) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    heap_plan_image(proof.limit(), proof.increment())
+}
+fn heap_plan_image(limit: u64, k: u32) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    m.emit(&[
+        0x49, 0x89, 0xc4, // mov r12,rax
+        0x4d, 0x89, 0xe5, 0x49, 0xff, 0xc5, 0x49, 0xc1, 0xe5, 3, // len=(n+1)*8
+        0x31, 0xff, 0x4c, 0x89, 0xee, // addr=0,len=r13
+        0xba, 3, 0, 0, 0, // PROT_READ|PROT_WRITE
+        0x41, 0xba, 0x22, 0, 0, 0, // MAP_PRIVATE|MAP_ANONYMOUS
+        0x49, 0xc7, 0xc0, 255, 255, 255, 255, // fd=-1
+        0x45, 0x31, 0xc9, // offset=0
+        0xb8, 9, 0, 0, 0, 0x0f, 5, // mmap
+        0x48, 0x3d, 1, 0xf0, 255, 255, // cmp rax,-4095 (unsigned)
+    ]);
+    let alloc_fail = m.short(0x73); // Linux raw errno range
+    m.emit(&[
+        0x49, 0x89, 0xc6, // R14 base
+        0x4d, 0x89, 0xe7, 0x49, 0xc1, 0xe7, 3, 0x4d, 0x01, 0xf7, // R15 = base+8*n
+        0x4c, 0x89, 0xe0, 0x48, 0x05, // RAX=n+k
+    ]);
+    m.emit(&k.to_le_bytes());
+    m.emit(&[
+        0x49, 0x89, 0x07, // mov [r15],rax
+        0x4d, 0x8b, 0x27, // mov r12,[r15] scalar survives munmap
+        0x4c, 0x89, 0xf7, 0x4c, 0x89, 0xee, // same base/length
+        0xb8, 11, 0, 0, 0, 0x0f, 5, // munmap
+        0x48, 0x85, 0xc0, // test result
+    ]);
+    let release_fail = m.short(0x75);
+    m.emit(&[0x4c, 0x89, 0xe0]); // return read value only on successful unmap
+    let done = m.short(0xeb);
+    m.patch_short(alloc_fail, m.pos())?;
+    m.emit(&[0x6a, 3, 0x5f, 0x6a, 60, 0x58, 0x0f, 5]); // exit(3)
+    m.patch_short(release_fail, m.pos())?;
+    m.emit(&[0x6a, 4, 0x5f, 0x6a, 60, 0x58, 0x0f, 5]); // exit(4)
+    m.patch_short(done, m.pos())?;
+    let end = m.pos();
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
+}
 fn image_plan(guards: &[Code], plan: &CompactPlan) -> Result<Vec<u8>> {
     let mut native = Native::default();
     let fail = native.parse_u64()?;
@@ -854,6 +914,23 @@ mod tests {
             for n in [0, 1, 37, 100] {
                 run(&path, n, n * u64::from(slots));
             }
+        }
+    }
+
+    #[test]
+    fn dynamic_heap_native_bounds() {
+        let tmp = Scratch::create(&std::env::temp_dir(), "niyam-heap-native").unwrap();
+        let path = tmp.path().join("program");
+        for (limit, k) in [(31, 0), (1048575, 7), (1048575, 2147483647)] {
+            let (image, region) = heap_plan_image(limit, k).unwrap();
+            assert_eq!(region.len(), 121);
+            install(&path, &image);
+            for n in [0, 1, limit] {
+                run(&path, n, n + u64::from(k));
+            }
+            let out = execute(Command::new(&path).arg((limit + 1).to_string()));
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
         }
     }
 
