@@ -79,6 +79,10 @@ jobs:
           test "$(grep -c 'TernaryParallel.*depends on axioms:' "$RUNNER_TEMP/parallel-axioms.txt")" -eq 6
           test "$(grep -c 'TernaryParallel.*does not depend on any axioms' "$RUNNER_TEMP/parallel-axioms.txt")" -eq 3
           if grep 'TernaryParallel.*depends on axioms:' "$RUNNER_TEMP/parallel-axioms.txt" | grep -vE 'depends on axioms: \[propext\]$'; then exit 1; fi
+          "$RUNNER_TEMP/niyam-lean/bin/lean" proofs/TernaryTune.lean | tee "$RUNNER_TEMP/tune-axioms.txt"
+          test "$(grep -c 'TernaryTune.*depends on axioms:' "$RUNNER_TEMP/tune-axioms.txt")" -eq 6
+          test "$(grep -c 'TernaryTune.*does not depend on any axioms' "$RUNNER_TEMP/tune-axioms.txt")" -eq 1
+          if grep 'TernaryTune.*depends on axioms:' "$RUNNER_TEMP/tune-axioms.txt" | grep -vE 'depends on axioms: \[propext(, Quot.sound)?\]$'; then exit 1; fi
           rustc --edition=2024 -C opt-level=3 --test benchmarks/ternary-sparse.rs -o "$RUNNER_TEMP/sparse-tests"
           "$RUNNER_TEMP/sparse-tests"
           rustc --edition=2024 -C opt-level=3 --test benchmarks/ternary-pack5.rs -o "$RUNNER_TEMP/pack5-tests"
