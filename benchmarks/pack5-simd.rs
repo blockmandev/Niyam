@@ -57,29 +57,41 @@ impl Prepared {
         Self::prepare(acts, false)
     }
     fn prepare(acts: &[[i16; 5]], gather: bool) -> Self {
+        let mut p = Self {
+            tiles: Vec::with_capacity(if gather { acts.len() / 16 } else { 0 }),
+            planar: Vec::with_capacity(acts.len().div_ceil(64)),
+            groups: 0,
+            sum: 0,
+        };
+        p.refresh(acts, gather);
+        p
+    }
+    // Reuse reserved layouts for changing activations. A caller preparing
+    // for its maximum shape can refresh smaller/equal shapes without growth.
+    pub fn refresh(&mut self, acts: &[[i16; 5]], gather: bool) {
         assert!(acts.iter().flatten().all(|&x| (-128..=127).contains(&x)));
-        let tiles = acts
-            .chunks_exact(16)
-            .take(if gather { acts.len() / 16 } else { 0 })
-            .map(|a| Tile {
-                first4: std::array::from_fn(|i| {
-                    i32::from_le_bytes(std::array::from_fn(|j| a[i][j] as i8 as u8))
+        self.tiles.clear();
+        self.tiles.extend(
+            acts.chunks_exact(16)
+                .take(if gather { acts.len() / 16 } else { 0 })
+                .map(|a| Tile {
+                    first4: std::array::from_fn(|i| {
+                        i32::from_le_bytes(std::array::from_fn(|j| a[i][j] as i8 as u8))
+                    }),
+                    fifth: std::array::from_fn(|i| i32::from(a[i][4])),
                 }),
-                fifth: std::array::from_fn(|i| i32::from(a[i][4])),
-            })
-            .collect();
-        let planar = acts
-            .chunks(64)
-            .map(|a| {
-                std::array::from_fn(|d| std::array::from_fn(|i| a.get(i).map_or(0, |x| x[d] as i8)))
-            })
-            .collect();
-        Self {
-            tiles,
-            planar,
-            groups: acts.len(),
-            sum: acts.iter().flatten().map(|&x| i32::from(x)).sum(),
-        }
+        );
+        self.planar.clear();
+        self.planar.extend(acts.chunks(64).map(|a| {
+            std::array::from_fn(|d| std::array::from_fn(|i| a.get(i).map_or(0, |x| x[d] as i8)))
+        }));
+        self.groups = acts.len();
+        self.sum = acts.iter().flatten().map(|&x| i32::from(x)).sum();
+    }
+    #[allow(dead_code)]
+    pub fn reserved_bytes(&self) -> usize {
+        self.tiles.capacity() * std::mem::size_of::<Tile>()
+            + self.planar.capacity() * std::mem::size_of::<[[i8; 64]; 5]>()
     }
 }
 
