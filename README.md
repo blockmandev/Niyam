@@ -6,13 +6,19 @@
 
 Niyam is a proposed native systems programming language for AI-assisted and human software development. Its design combines deterministic computations, mathematical contracts, explicit resource ownership, a small runtime, and access to existing Rust libraries.
 
-**Status: M8.7 + E3 + AI1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease, plus a bounded native fused register stream. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
+**Status: M8.7 + E3 + AI1 + IO1 experimental prototype.** The strict path checks supported numeric functions and runtime-input programs using pinned Lean 4.19.0 and Rust 1.101.0. The compact Linux x86-64 backend emits standalone native executables, including custom interval loops and two-state simultaneous conservation loops, ranked while loops and nested countdowns with axiom-free abstract loop proofs and independent instruction-level loop-core decoding and execution correspondence, plus decoded bounded native stack frames, explicit logical moves, checked register spills and a bounded dynamically sized native heap lease, plus a bounded native fused register stream. General-purpose multi-state, arbitrary relational/iteration-dependent invariants and arbitrary while loops, general native heap ownership, Rust library interoperability, and full machine-code/ISA correspondence remain pending. Measured size and runtime results are limited to the documented workloads; no production release or independent security audit yet.
 
 **Experimental M2.1:** closed ownership traces can now be checked independently by Lean for valid resource transitions, bounded live payload bytes and final cleanup. See [memory prototype](MEMORY_PROTOTYPE.md). No native heap operations or changes to .nym syntax yet.
 
-## Verified implementation results — AI1
+## Verified implementation results — IO1
 
-Local AI1 candidate: **55/55 standard Rust test functions passed**, the new explicit proof/bundle regression passed, formatting and Clippy passed, and all 27 timed, 9 memory-sampled, and 3 automatic-dispatch matrix output comparisons passed. The generated AI1 concrete shape certificate is axiom-free; eight generic abstract Int arithmetic theorems use pinned Lean standard axioms (isolated experimental profile, not strict ISA verification). Full AI1 CI regression pending.
+Local IO1 candidate: **56/56 standard Rust test functions passed**, formatting and Clippy passed. **33 generic axiom-free Lean I/O theorems** plus six generated certificate theorems bind actual compact ELF bytes to decoded U64 parser and printer models, including printer digit-loop instruction reachability. No binary growth. New build-stage and bundle regressions reject printer/parser mutations and forged I/O certificates. Full IO1 CI pending.
+
+Completed [AI1 CI (PR #26)](https://github.com/blockmandev/Niyam/actions/runs/52118368445): 55 standard and 41 explicit test functions passed (96 total).
+
+## Verified implementation results — AI1 (historical local measurements)
+
+Local AI1 candidate: **55/55 standard Rust test functions passed**, the new explicit proof/bundle regression passed, formatting and Clippy passed, and all 27 timed, 9 memory-sampled, and 3 automatic-dispatch matrix output comparisons passed. The generated AI1 concrete shape certificate is axiom-free; eight generic abstract Int arithmetic theorems use pinned Lean standard axioms (isolated experimental profile, not strict ISA verification). AI1 full CI subsequently passed.
 
 ### Completed CI baseline — E3
 
@@ -71,7 +77,7 @@ Latest completed [GitHub Actions verification (PR #25, E3)](https://github.com/b
 | AI1 same-input safe Rust reference (same workload) | 425.268 ms median |
 | AI1 largest synthetic matrix packed weight storage | 16 MiB (2 bits per weight) |
 
-Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native encoding and platform adapters remain trusted; these results are not a security audit or proof of general performance superiority.
+Benchmark checks are separate from the Rust test functions. File sizes exclude external proof bundles and build tools. The measured latency is specific to the documented Linux x86-64 host and workload. See [BENCHMARKS.md](BENCHMARKS.md) for methodology, comparator configurations and raw data. Native calculation encoding, CPU/ABI and legacy adapters remain profile-specific or trusted; current compact decimal adapters require IO1; these results are not a security audit or proof of general performance superiority.
 
 ### Historical M2.1 ownership-model baseline
 
@@ -147,6 +153,10 @@ The restricted `stream_first_square(n, D)` profile fuses range, square, filter a
 cargo run --locked -p niyam-cli -- build-stream-machine examples/native_stream.nym 512
 cargo run --locked -p niyam-cli -- verify-stream-machine <bundle> 512
 ```
+
+## Shared native decimal adapter proofs — IO1
+
+All ten current compact runtime-input profiles require a separate `io.lean` certificate at build and verify. Independent Lean checks the actual ELF header, 77-byte parser prefix, 64-byte printer suffix, operands and relative branches; proves U64 range/length/rejection and decimal round-trip, and executes the modeled printer digit-loop instructions to its mathematical output. The binary is unchanged. The parser and setup/exit are block models, hardware/OS/argv/syscalls and computation/guard bridges remain trusted. Earlier milestones' trusted-adapter descriptions below describe the original implementations, not the upgraded compact shared I/O regime. Older noncompact and AI1 binary tensor adapters are outside IO1. See [native I/O specification](NATIVE_IO.md).
 
 ## Native AI compute — experimental AI1
 

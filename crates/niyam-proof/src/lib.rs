@@ -27,8 +27,10 @@ pub use input::{
     check_compact_input, check_input, check_optimized_input, check_rewritten_input,
 };
 mod native_bytes;
+mod native_io;
 mod native_stream;
 pub use native_bytes::check_native_bytes;
+pub use native_io::check_compact_io;
 pub use native_stream::{CheckedNativeStream, check_native_stream};
 pub mod runtime;
 mod ternary;

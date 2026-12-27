@@ -2149,3 +2149,60 @@ fn ai_kernel_bundle_and_forged_hash_rejection() {
     std::fs::write(&manifest, record).unwrap();
     assert!(cli(&["ai-verify", name, "2048"]).status.success());
 }
+
+#[test]
+#[ignore = "requires pinned Lean and Linux x86-64"]
+fn compact_io_bundle_replay_and_forged_proof_hash() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-io-bundle").unwrap();
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/stack_locals.nym"
+    );
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .current_dir(temp.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let build = cli(&["build-stack-machine", source, "512"]);
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let name = String::from_utf8(build.stdout).unwrap();
+    let name = name.trim();
+    let dir = temp.path().join(name);
+    let io = dir.join("io.lean");
+    let proof = std::fs::read_to_string(&io).unwrap();
+    assert!(proof.contains("theorem exact_io_decode"));
+    assert!(proof.contains("theorem parser_ok"));
+    assert!(proof.contains("theorem printer_ok"));
+    assert!(cli(&["verify-stack-machine", name, "512"]).status.success());
+    let manifest = dir.join("manifest.txt");
+    let recorded = std::fs::read_to_string(&manifest).unwrap();
+    // A forged I/O certificate and matching local hash cannot substitute.
+    std::fs::write(&io, "tampered").unwrap();
+    let hash = Command::new("sha256sum").arg(&io).output().unwrap();
+    let hash = String::from_utf8(hash.stdout).unwrap();
+    let hash = hash.split_whitespace().next().unwrap();
+    let forged = recorded
+        .lines()
+        .map(|line| {
+            if line.starts_with("io.lean=") {
+                format!("io.lean={hash}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect::<String>();
+    std::fs::write(&manifest, forged).unwrap();
+    assert!(!cli(&["verify-stack-machine", name, "512"]).status.success());
+    // Older bundles and missing certificates fail closed.
+    std::fs::remove_file(&io).unwrap();
+    assert!(!cli(&["verify-stack-machine", name, "512"]).status.success());
+    std::fs::write(&io, proof).unwrap();
+    std::fs::write(&manifest, recorded).unwrap();
+    assert!(cli(&["verify-stack-machine", name, "512"]).status.success());
+}

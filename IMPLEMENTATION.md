@@ -420,3 +420,12 @@ abstract arithmetic/shape certificate. Standard Lean axioms are
 explicitly admitted in this isolated research model, not in strict
 native profiles. See AI_KERNEL.md for trust boundary and future
 full-inference work.
+
+## IO1 — compact decimal adapter hardening
+
+Every compact bundle build and verification now requires exact independent
+ELF/header and parser/printer instruction decoding, axiom-free bounded
+U64 conversion, canonical round-trip, and individual printer digit-loop
+instruction reachability. The separate io.lean certificate is hashed and
+regenerated; a forged hash does not substitute. No emitted byte changes.
+See NATIVE_IO.md for covered profiles and remaining trust boundaries.

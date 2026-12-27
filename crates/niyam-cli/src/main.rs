@@ -46,14 +46,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-stream-machine" {
             input_loop::verify_stream(path, budget)?;
             eprintln!(
-                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact regenerated ELF; CPU/source/region/adapters trusted"
+                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact regenerated ELF; decoded decimal I/O; CPU/source/region/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_native_stream(&source)?;
             let bundle = input_loop::build_stream(&proof, budget)?;
             eprintln!(
-                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact size; CPU/source/region/adapters trusted"
+                "PASS: decoded register-stream block model, first-match/termination and word bounds; exact size; decoded decimal I/O; CPU/source/region/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -159,14 +159,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-heap-machine" {
             input_loop::verify_heap_machine(path, budget)?;
             eprintln!(
-                "PASS: decoded heap ABI-block ownership, access and release-outcome model; exact regenerated ELF; kernel/CPU, source/region and adapters trusted"
+                "PASS: decoded heap ABI-block ownership, access and release-outcome model; exact regenerated ELF; decoded decimal I/O; kernel/CPU, source/region and ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_heap(&source)?;
             let bundle = input_loop::build_heap_machine(&proof, budget)?;
             eprintln!(
-                "PASS: decoded heap ABI-block ownership, access and release-outcome model; exact size; kernel/CPU, source/region and adapters trusted"
+                "PASS: decoded heap ABI-block ownership, access and release-outcome model; exact size; decoded decimal I/O; kernel/CPU, source/region and ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -184,14 +184,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-frame-machine" {
             input_loop::verify_frame_machine(path, budget)?;
             eprintln!(
-                "PASS: decoded frame-core model lease validation, access safety, result and frame cleanup; exact regenerated ELF; source/region and platform adapters trusted"
+                "PASS: decoded frame-core model lease validation, access safety, result and frame cleanup; exact regenerated ELF; decoded decimal I/O; source/region and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_frame(&source)?;
             let bundle = input_loop::build_frame_machine(&proof, budget)?;
             eprintln!(
-                "PASS: decoded frame-core model lease validation, access safety, result and frame cleanup; exact size; source/region and platform adapters trusted"
+                "PASS: decoded frame-core model lease validation, access safety, result and frame cleanup; exact size; decoded decimal I/O; source/region and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -209,14 +209,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-stack-machine" {
             input_loop::verify_stack_machine(path, budget)?;
             eprintln!(
-                "PASS: decoded stack-core model access safety, result and frame cleanup; exact regenerated ELF; source/region and platform adapters trusted"
+                "PASS: decoded stack-core model access safety, result and frame cleanup; exact regenerated ELF; decoded decimal I/O; source/region and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_stack(&source)?;
             let bundle = input_loop::build_stack_machine(&proof, budget)?;
             eprintln!(
-                "PASS: decoded stack-core model access safety, result and frame cleanup; exact size; source/region and platform adapters trusted"
+                "PASS: decoded stack-core model access safety, result and frame cleanup; exact size; decoded decimal I/O; source/region and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -234,14 +234,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-while-machine" {
             input_loop::verify_while_machine(path, budget)?;
             eprintln!(
-                "PASS: decoded instruction-model termination, result and RSP preservation; exact regenerated ELF; region/source bridge and native platform adapters trusted"
+                "PASS: decoded instruction-model termination, result and RSP preservation; exact regenerated ELF; decoded decimal I/O; region/source bridge and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_while(&source)?;
             let bundle = input_loop::build_while_machine(&proof, budget)?;
             eprintln!(
-                "PASS: decoded instruction-model termination, result and RSP preservation; exact size; region/source bridge and native platform adapters trusted"
+                "PASS: decoded instruction-model termination, result and RSP preservation; exact size; decoded decimal I/O; region/source bridge and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -262,14 +262,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-while" {
             input_loop::verify_while(path, budget)?;
             eprintln!(
-                "PASS: abstract termination and decoded loop core, exact regenerated ELF; native source bridge, core semantics and adapters trusted"
+                "PASS: abstract termination and decoded loop core, exact regenerated ELF; decoded decimal I/O; native source bridge, core semantics and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_while(&source)?;
             let bundle = input_loop::build_while(&proof, budget)?;
             eprintln!(
-                "PASS: abstract termination and decoded loop core, exact size; native source bridge, core semantics and adapters trusted"
+                "PASS: abstract termination and decoded loop core, exact size; decoded decimal I/O; native source bridge, core semantics and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -287,14 +287,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-pair-loop" {
             input_loop::verify_pair(path, budget)?;
             eprintln!(
-                "PASS: pair conservation, abstract checked loop, exact count and regenerated ELF; native encoder and adapters trusted"
+                "PASS: pair conservation, abstract checked loop, exact count and regenerated ELF; decoded decimal I/O; native encoder and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_pair_loop(&source)?;
             let bundle = input_loop::build_pair(&proof, budget)?;
             eprintln!(
-                "PASS: pair conservation, abstract checked loop and exact size; native encoder and adapters trusted"
+                "PASS: pair conservation, abstract checked loop and exact size; decoded decimal I/O; native encoder and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -312,14 +312,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-custom-loop" {
             input_loop::verify_custom(path, budget)?;
             eprintln!(
-                "PASS: custom invariant and abstract checked loop replay, exact count and regenerated ELF; native encoder and adapters trusted"
+                "PASS: custom invariant and abstract checked loop replay, exact count and regenerated ELF; decoded decimal I/O; native encoder and CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_custom_loop(&source)?;
             let bundle = input_loop::build_custom(&proof, budget)?;
             eprintln!(
-                "PASS: custom invariant, abstract checked loop and exact size; native encoder and adapters trusted"
+                "PASS: custom invariant, abstract checked loop and exact size; decoded decimal I/O; native encoder and CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -337,14 +337,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-input-loop" {
             input_loop::verify(path, budget)?;
             eprintln!(
-                "PASS: universal abstract loop safety, exact count, source agreement, size and regenerated ELF; encoder and admission/I/O adapters trusted"
+                "PASS: universal abstract loop safety, exact count, source agreement, size and regenerated ELF; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted"
             );
         } else {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_loop(&source)?;
             let bundle = input_loop::build(&proof, budget)?;
             eprintln!(
-                "PASS: universal abstract loop safety, exact count, source agreement and size; encoder and admission/I/O adapters trusted"
+                "PASS: universal abstract loop safety, exact count, source agreement and size; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted"
             );
             println!("{}", bundle.display());
         }
@@ -371,14 +371,14 @@ fn execute() -> Result<(), Box<dyn std::error::Error>> {
         if args[0] == "verify-input-compact" {
             input::verify_compact(path, budget)?;
             eprintln!(
-                "PASS: universal source, rewrite, selected abstract word plan and size proofs; exact regenerated compact ELF; encoder and admission/I/O adapters trusted"
+                "PASS: universal source, rewrite, selected abstract word plan and size proofs; exact regenerated compact ELF; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted"
             );
         } else if args[0] == "build-input-compact" {
             let source = native::read_source(path, 65_536)?;
             let proof = niyam_proof::check_compact_input(&source)?;
             let bundle = input::build_compact(&proof, budget)?;
             eprintln!(
-                "PASS: universal source, rewrite, selected abstract word plan and size proofs; encoder and admission/I/O adapters trusted: {} bytes",
+                "PASS: universal source, rewrite, selected abstract word plan and size proofs; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted: {} bytes",
                 std::fs::metadata(bundle.join("program"))?.len()
             );
             println!("{}", bundle.display());

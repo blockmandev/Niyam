@@ -151,3 +151,12 @@ theorems, with the precise standard Lean axiom reports pinned.
 Concrete generated shape/layout bounds are axiom-free. This isolated
 experimental profile does not change strict admission policies or
 establish x86/AVX2 instruction correspondence. See AI_KERNEL.md.
+
+NativeIO.lean (IO1) independently decodes the full compact ELF
+header and both decimal adapters, with 33 axiom-free generic
+theorems for parser block semantics, digit conversion, bounded
+reads, canonical round-trip, printer instruction-loop reachability,
+and returned-write status. Six generated theorems bind the actual
+ELF to the I/O model. CPU/ABI, setup/exit block semantics and
+source/guard/core correspondence remain trusted or profile-specific.
+See NATIVE_IO.md.
