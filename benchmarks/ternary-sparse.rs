@@ -1,5 +1,7 @@
 // AI5 standalone lossless sparse ternary research. Linux x86-64 benchmark.
 #![deny(unsafe_op_in_unsafe_fn)]
+#[path = "ternary-parallel.rs"]
+mod parallel;
 #[allow(dead_code)]
 #[path = "pack5-simd.rs"]
 mod simd;
@@ -133,7 +135,7 @@ fn take<'a>(data: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
 fn mask(data: &mut &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(take(data, 8)?.try_into().ok()?))
 }
-fn validate(mut data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
+fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> Option<&[u8]> {
     for _ in 0..rows {
         for start in (0..units).step_by(64) {
             let m = mask(&mut data)?;
@@ -151,7 +153,12 @@ fn validate(mut data: &[u8], rows: usize, units: usize, signs: bool) -> Option<(
             }
         }
     }
-    data.is_empty().then_some(())
+    Some(data)
+}
+fn validate(data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
+    validate_prefix(data, rows, units, signs)?
+        .is_empty()
+        .then_some(())
 }
 
 fn prepare_groups(a: &[u8]) -> Vec<([[i8; 64]; 5], i32)> {
@@ -263,7 +270,8 @@ fn supported(mode: &str) -> bool {
 }
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let mode = &args[1];
+    let parallel_mode = args[1].strip_prefix("parallel-");
+    let mode = parallel_mode.unwrap_or(&args[1]);
     if mode == "supported" {
         std::process::exit(if supported(&args[2]) { 0 } else { 1 })
     }
@@ -280,7 +288,7 @@ fn main() {
         );
         return;
     }
-    assert!(supported(mode));
+    assert!(supported(mode) || (parallel_mode.is_some() && mode == "scalar"));
     let reps: usize = args[4].parse().unwrap();
     assert!((1..=128).contains(&reps));
     // All encodings fit <= 2 bits per actual weight plus conservative tile/header overhead.
@@ -293,6 +301,30 @@ fn main() {
         .unwrap();
     assert!(buf.len() >= cols && buf.len() <= max);
     let (a, w) = buf.split_at(cols);
+    if parallel_mode.is_some() {
+        let workers = if args[5] == "auto" {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(64)
+        } else {
+            args[5].parse().unwrap()
+        };
+        let mut y = vec![0; rows];
+        parallel::run(mode, w, a, &mut y, workers, reps).unwrap();
+        let mut out = io::stdout().lock();
+        for v in y {
+            out.write_all(&v.to_le_bytes()).unwrap();
+        }
+        out.flush().unwrap();
+        if let Ok(status) = fs::read_to_string("/proc/self/status") {
+            if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
+                if let Some(kib) = line.split_whitespace().nth(1) {
+                    eprintln!("peak_rss_kib={kib}");
+                }
+            }
+        }
+        return;
+    }
     let units = if mode == "signs" {
         cols
     } else {
@@ -310,7 +342,7 @@ fn main() {
         .collect();
     let mut y = vec![0; rows];
     for _ in 0..reps {
-        match mode.as_str() {
+        match mode {
             "packed1" => simd::evaluate(
                 mode,
                 black_box(w),
