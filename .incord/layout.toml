@@ -1,0 +1,69 @@
+approved = true
+approved_by = "the owner"
+# Topic: workspace layout
+# Draft adapted from Watchman's rust-workspace template and the Cargo manifests.
+# The lead obtains owner approval after comparing the generated architecture section.
+language = "rust"
+allow = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", ".gitignore", "*.md"]
+
+# Topic: workspace layout
+# Each crate lists its direct local dependencies from its Cargo manifest.
+[[part]]
+path = "crates/niyam-syntax"
+purpose = "Lexer, parser, syntax trees and source locations."
+may_use = []
+
+[[part]]
+path = "crates/niyam-core"
+purpose = "Core type and program validation."
+may_use = ["crates/niyam-syntax"]
+
+[[part]]
+path = "crates/niyam-eval"
+purpose = "Checked reference evaluation."
+may_use = ["crates/niyam-syntax", "crates/niyam-core"]
+
+[[part]]
+path = "crates/niyam-ownership"
+purpose = "Experimental resource trace input and ownership model values."
+may_use = ["crates/niyam-syntax"]
+
+[[part]]
+path = "crates/niyam-proof"
+purpose = "Obligation generation, model integration and independent Lean checker invocation."
+may_use = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-ownership", "proofs"]
+
+[[part]]
+path = "crates/niyam-cli"
+purpose = "Headless CLI, native backend profiles and integration tests."
+may_use = ["crates/niyam-syntax", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-proof", "examples"]
+
+[[part]]
+path = "proofs"
+purpose = "Pinned Lean checker selection and executable formal models."
+may_use = []
+
+[[part]]
+path = "examples"
+purpose = "Input programs and traces for documented workflows and tests."
+may_use = []
+
+[[part]]
+path = "benchmarks"
+purpose = "Standalone research and comparison harnesses plus historical measurements."
+may_use = ["crates/niyam-cli", "examples"]
+
+[[part]]
+path = "docs"
+purpose = "Indexed foundation documents pointing to the authoritative root specifications."
+may_use = []
+
+[[part]]
+path = ".github/workflows"
+purpose = "Existing workspace checks and independent reference-model CI."
+may_use = ["crates/niyam-cli", "crates/niyam-core", "crates/niyam-eval", "crates/niyam-ownership", "crates/niyam-proof", "crates/niyam-syntax", "proofs", "examples"]
+
+[[part]]
+path = ".incord"
+purpose = "Watchman workspace layout and project monitor configuration."
+may_use = []

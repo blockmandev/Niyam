@@ -714,6 +714,16 @@ A minimal deterministic language of Boolean and bounded unsigned integer express
 
 ## Project documents
 
+- [Product requirements](docs/PRD.md)
+- [Workspace architecture and layout](docs/ARCHITECTURE.md)
+- [Stack and toolchain pins](docs/STACK.md)
+- [Project assumptions](docs/ASSUMPTIONS.md)
+- [Project risks](docs/RISKS.md)
+- [Verification and testing](docs/TESTING.md)
+- [CLI runbook](docs/RUNBOOK.md)
+- [Foundation changelog](docs/CHANGELOG.md)
+- [Approved development sequence](docs/ROADMAP.md)
+- [Review and handoff process](docs/PROCESS.md)
 - [Language specification](LANGUAGE_SPEC.md)
 - [Compiler architecture](ARCHITECTURE.md)
 - [Memory model](MEMORY_MODEL.md)

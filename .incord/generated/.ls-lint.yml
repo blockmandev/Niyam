@@ -1,0 +1,17 @@
+# GENERATED from .incord/layout.toml by `inmem layout generate`. Do not edit: change the layout, get it approved, and generate again.
+ls:
+  .dir: 'regex:(\.github|\.incord|benchmarks|crates|docs|examples|proofs|\..+)'
+  .github:
+    .dir: 'regex:(workflows)'
+  crates:
+    .dir: 'regex:(niyam-cli|niyam-core|niyam-eval|niyam-ownership|niyam-proof|niyam-syntax)'
+ignore:
+  - .git
+  - node_modules
+  - target
+  - dist
+  - build
+  - coverage
+  - __pycache__
+  - .venv
+  - venv
