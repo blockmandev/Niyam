@@ -15,24 +15,46 @@ Five pillars: mathematical safety, native speed, minimal binaries, deterministic
 
 ## 3. Current evidence and repository status
 
-Audited README headline: M8.7 + E3 + AI1 + IO1 experimental prototype; additional AI2–AI10 standalone research sections. ROADMAP AI section is stale (AI1–AI5 older meanings). Synchronize milestone names without erasing historical results. Earlier M1–M7 acceptance gates remain partially open. No production release or independent security audit.
+Historical audited README headline (27 December 2026 snapshot): M8.7 + E3 + AI1 + IO1 experimental prototype; additional AI2–AI10 standalone research sections. ROADMAP AI section is stale (AI1–AI5 older meanings). Synchronize milestone names without erasing historical results. No production release or independent security audit.
 
 | Track | Last documented slice | Outstanding |
 |---|---|---|
-| M | M8.7 bounded native heap lease | Multiple allocations, functions, general language, interop |
+| M | M1 canonical IR/modular contracts + M2 ownership model + M8.8 multi-mapping branch/loop native heap | Surface `.nym` ownership syntax, M8.9 verified calls/ABI, M9 general language, interop, full ISA/allocator correspondence |
 | E | E3 restricted native fused stream | E4 native parallel DAG, E5 active optimization, E6 distribution |
-| AI | AI10 research | Real pretrained model parity, native compiler integration, fair comparisons |
-| IO | IO1 compact decimal I/O hardening | Full instruction semantics and computation/guard composition |
+| AI | AI10 synthetic research + checked unpacked matvec oracle parity in `benchmarks/ternary-sparse.rs` / `ternary-session.rs` | Real pretrained model parity, native compiler integration, fair comparisons |
+| IO | IO1 compact decimal I/O hardening (covering all ten compact profiles including M8.8 `<= 512`-byte ELFs) | Full instruction semantics and computation/guard composition |
 
-Historical CI: E3 PR25 https://github.com/blockmandev/Niyam/actions/runs/52116900365 ; AI1 PR26 https://github.com/blockmandev/Niyam/actions/runs/52118368445 (README reports 55 standard + 41 explicit tests). User reported PR33 reference-model failures: https://github.com/blockmandev/Niyam/actions/runs/52143018314/job/161236132611?pr=33 and https://github.com/blockmandev/Niyam/actions/runs/52143007967/job/161236100983?pr=33 . Latest resolution not verified here. Do not assume green CI.
+Historical CI: E3 PR25 https://github.com/blockmandev/Niyam/actions/runs/52116900365 ; AI1 PR26 https://github.com/blockmandev/Niyam/actions/runs/52118368445 (README reports 55 standard + 41 explicit tests). User reported PR33 reference-model failures: https://github.com/blockmandev/Niyam/actions/runs/52143018314/job/161236132611?pr=33 and https://github.com/blockmandev/Niyam/actions/runs/52143007967/job/161236100983?pr=33 .
+
+### Verified M1, M2, and M8 closeout status (30 December 2026)
+
+Verified on `main` (base `3bba796` + integrated M1/M2/M8/benchmark/spec updates) using pinned `rustc 1.101.0 (4fe83d837 2026-12-22)`, `cargo 1.101.0 (6b5fa4792 2026-12-16)`, and pinned `Lean 4.19.0 (commit 6caaee842e94, Release)` via `NIYAM_LEAN`:
+
+| Verification gate | Environment / Scope | Result |
+|---|---|---|
+| `cargo fmt --all -- --check` | Windows x86-64 host | Exit 0 |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | Windows x86-64 host | Exit 0 (zero warnings) |
+| `cargo test --workspace --locked` | Windows x86-64 host | Exit 0 — **93 passed, 0 failed** |
+| Portable Lean-backed `--ignored` suite (`niyam-proof` 24, `niyam-cli` bin 6, `m1_ir` 1, `cli` 3 including non-Linux `E_TARGET` fail-closed check) | Windows x86-64 host with pinned Lean 4.19.0 | Exit 0 — **34/34 passed, 0 failed** |
+| Linux x86-64 native ELF execution `--ignored` suite (22 `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]` tests in `tests/cli.rs` and `tests/m8_control_flow.rs`) | Windows x86-64 host (`SKIP_HOST_CAPABILITY` for Linux ELF execution) | **`SKIP_HOST_CAPABILITY`** — `niyam build` fails closed with `E_TARGET: only Linux x86-64 is supported` after Lean verification; authoritative native ELF replay runs on the pinned Linux x86-64 runner per [docs/VERIFICATION.md](docs/VERIFICATION.md) |
+| `proofs/Core.lean` | Pinned Lean 4.19.0 | Exit 0 — **13/13 axiom-free named theorems** (`guard_modular`, `ir_lower_program_correct`, etc.) |
+| `proofs/Memory.lean` | Pinned Lean 4.19.0 | Exit 0 — **151/151 axiom-free named theorems** |
+| `proofs/HeapMachine.lean` | Pinned Lean 4.19.0 | Exit 0 — **70/70 axiom-free named theorems** |
+| Full CI Lean sweep across all 31 `proofs/*.lean` files (30 standalone + concatenated CI invocations) | Pinned Lean 4.19.0 | Exit 0 — **30/30 passed** with exact pinned per-file axiom policies |
+| Standalone `rustc` ternary benchmark oracle suites (`benchmarks/ternary-sparse.rs` including `ternary-session.rs`, `ternary-parallel.rs`, `ternary-tune.rs`; `ternary-transformer.rs`; `ternary-pack5.rs`) | Windows x86-64 host (`rustc 1.101.0`, `-D warnings`) | Exit 0 — **14/14** (`ternary-sparse.rs`), **10/10** (`ternary-transformer.rs`), **3/3** (`ternary-pack5.rs`), plus real end-to-end `ternary-sparse` CLI `parallel-scalar` / `stream-scalar` / `stream-fixed-scalar` / `stream-auto` bitwise parity with unpacked oracle and fail-closed truncated-input rejection (`E_STREAM`) |
+| Trust-boundary & dependency audit | Repository-wide (`proofs/*.lean`, `crates/`, `Cargo.toml`, `Cargo.lock`) | **0** `axiom`/`sorry`/`admit`/`native_decide`/`unsafe` declarations in `proofs/*.lean`; `[workspace.lints.rust] unsafe_code = "forbid"` across all 6 crates with **0** `unsafe` blocks and **0** `#[allow]`/`#[expect]` suppressions; **0** third-party Cargo dependencies; **0** open auditor findings |
+
+**Remaining trusted layers (not proved):** lexer/parser (`niyam-syntax`), AST-to-IR lowering, obligation generator, constant-result Rust emitter, pinned `rustc`/linker, Lean 4.19.0 kernel, host OS/Linux ELF loader/syscall ABI, CPU microarchitecture/ISA beyond explicitly modeled subsets, unmodeled wrapper setup/exit sequences, general native allocator/OS heap correspondence and surface `.nym` ownership syntax, and host Rust wrappers/SIMD intrinsics/`f32`/INT8 quantization error in standalone ternary research benchmarks.
+
+**Readiness for `r7`, `r9`, and `r10`:** Exact entry criteria, Lean proof obligations, negative test matrices, and TCB boundaries for `r7` (M6–M7 verified direct ELF), `r9` (E1–E6 execution/scalability), and `r10` (AI1–AI10+ experimental synthetic ternary inference) are documented in [docs/ROADMAP.md](docs/ROADMAP.md), [docs/VERIFICATION.md](docs/VERIFICATION.md), and [docs/TESTING.md](docs/TESTING.md).
 
 ## 4. Main language history and remaining gates
 
 | Milestone | Documented scope / remaining gap |
 |---|---|
 | M0 | Foundation, architecture, license, trust model; review normative consistency |
-| M1 | Checked evaluator, proof-gated compilation, restricted U64/Bool functions; canonical typed IR, full modular contracts and lowering correspondence still open |
-| M2 | Resource trace/accounting prototype; full ownership integration and cleanup open |
+| M1 | Implemented v0.1 deterministic core: canonical typed IR (`niyam-ir-v1` / `core-model-v1`), safe-Rust SHA-256 hashing, AST/IR/`BigNat` reference parity, modular universal contract checking (`Niyam.guard_modular`), formal IR-to-core lowering correspondence (`Niyam.ir_lower_program_correct`), library-mode `niyam check`, fail-closed `niyam-bundle-v4` verification, and 13/13 axiom-free named theorems in `proofs/Core.lean`; lexer/parser, AST-to-IR lowering, Rust emitter/linker, and full machine-code verification remain trusted |
+| M2 | Implemented mathematical linear-resource ownership, borrow, checked allocation/alignment, deterministic scoped/branch/loop cleanup, acyclic ownership, and positive/negative fixtures in `proofs/Memory.lean` (151/151 axiom-free theorems) plus `.nymem` replay and M8.8 `NiyamMemory` trace lowering; surface `.nym` ownership syntax and general native allocator/OS heap correspondence remain separate milestones |
 | M3 | Rust reuse: pinned packages, explicit contracts, isolation and trust manifest planned |
 | M4 | Effects, capabilities, quotas, replay, platform enforcement planned |
 | M5 | Deterministic concurrency, cancellation, race/deadlock scope planned |
@@ -190,4 +212,4 @@ Research starting points (verify versions and applicability): https://www.cs.cmu
 
 > This is the Niyam master handover. Continue engineering from the actual GitHub repository blockmandev/Niyam. First inspect the current branch, AGENTS.md, README, roadmap, latest PRs and CI, including the previously reported PR33 reference-model failure. Reconcile any changes since this snapshot. Our agreed order is P1 performance diagnosis, justified performance corrections P2–P8, then M8.8/M8.9 and the M series, E4/E5/E6, then AI. Start P1 now: identify actual bottlenecks using reproducible benchmarks and hardware counters where available. Do not add new AI features yet. Preserve proof gates and exact correctness, keep the README and roadmap synchronized, and distinguish Rust research kernels from Niyam-generated machine code. If you cannot run tests or access hardware, say exactly what is blocked and prepare a reproducible harness rather than invent results. Report changed files, PR links, test results, measurements, proof coverage, limitations and the next milestone.
 
-**Handover limitation:** no repository modification, new CI run or new hardware measurement was performed while preparing this document. Proposed P and later M/E/AI labels are a planning decision from the conversation; reconcile with repository naming before implementation.
+**Handover limitation:** The 27 December 2026 historical baseline above is preserved alongside the 30 December 2026 verification update in Section 3. The 30 December 2026 verification ran on Windows x86-64 with pinned Rust 1.101.0 and Lean 4.19.0 (passing all Rust, portable Lean, full 31-file Lean CI sweep, and standalone ternary oracle checks); Linux x86-64 native ELF execution tests (`SKIP_HOST_CAPABILITY` on Windows) run on the pinned Linux x86-64 runner per `docs/VERIFICATION.md`. Proposed P and later M/E/AI labels remain synchronized with `docs/ROADMAP.md` before implementation.
