@@ -4,15 +4,19 @@ use crate::{
     runtime::image_with_boundary,
     tiny,
 };
-use niyam_proof::{CheckedProof, Scratch, runtime::check_runtime};
+use niyam_proof::{CheckedProof, Scratch, runtime::prepare_runtime};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Lower a checked proof without an intermediate Lean spawn and emit the
+/// bounded direct-ELF calculation image and output-adapter stop offset.
+///
+/// Topic: native-checked bundle verification
 fn image(proof: &CheckedProof) -> Result<(Vec<u8>, usize)> {
-    let (code, _) = check_runtime(proof)?;
+    let (code, _) = prepare_runtime(proof)?;
     image_with_boundary(&code, proof.value())
 }
 

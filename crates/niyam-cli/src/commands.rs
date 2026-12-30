@@ -481,6 +481,9 @@ fn run_single_file_command(cmd: &str, args: &[OsString]) -> CliResult<()> {
         );
         return Ok(());
     }
+    if !matches!(cmd, "memory-check" | "eval" | "check" | "build" | "run") {
+        return Err("E_USAGE: unknown command".into());
+    }
     let source = native::read_source(path, MAX_SOURCE_BYTES)?;
     match cmd {
         "memory-check" => {
@@ -493,7 +496,7 @@ fn run_single_file_command(cmd: &str, args: &[OsString]) -> CliResult<()> {
         "check" => run_check(&source)?,
         "build" => run_build_or_run(&source, false)?,
         "run" => run_build_or_run(&source, true)?,
-        _ => return Err("E_USAGE: unknown command".into()),
+        _ => unreachable!(),
     }
     Ok(())
 }
@@ -554,4 +557,76 @@ fn run_build_or_run(source: &str, run_after: bool) -> CliResult<()> {
         println!("{}", bundle.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Helper converting string slices into owned `OsString` CLI args.
+    ///
+    /// Topic: tests
+    fn os_args(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    /// Verify `dispatch` rejects missing, unknown, and wrong-arity subcommands
+    /// with usage diagnostics without touching the filesystem.
+    ///
+    /// Topic: tests
+    #[test]
+    fn dispatch_rejects_missing_unknown_and_bad_arity() {
+        assert!(dispatch(&[]).unwrap_err().to_string().contains("E_USAGE"));
+        for bad in [
+            &["no-such-cmd"][..],
+            &["no-such-cmd", "a.nym"][..],
+            &["ai-reference"][..],
+            &["ai-build", "src.nym"][..],
+            &["dag-check"][..],
+            &["dag-run"][..],
+            &["stream-square", "1", "2"][..],
+            &["build-heap-machine", "a.nym"][..],
+        ] {
+            let msg = dispatch(&os_args(bad)).unwrap_err().to_string();
+            assert!(msg.contains("E_USAGE"), "bad={bad:?}, msg={msg}");
+        }
+    }
+
+    /// Verify `parse_u64_arg` parses valid decimals and rejects invalid text.
+    ///
+    /// Topic: tests
+    #[test]
+    fn parse_u64_arg_validates_decimal_input() {
+        assert_eq!(parse_u64_arg(&OsString::from("0")).unwrap(), 0);
+        assert_eq!(parse_u64_arg(&OsString::from("9999")).unwrap(), 9999);
+        assert!(parse_u64_arg(&OsString::from("-1")).is_err());
+        assert!(parse_u64_arg(&OsString::from("abc")).is_err());
+    }
+
+    /// Verify `run_eval` succeeds on valid source and rejects invalid syntax/type.
+    ///
+    /// Topic: tests
+    #[test]
+    fn run_eval_checks_valid_and_invalid_programs() {
+        assert!(run_eval("fn main() -> U64 { let x = 3; x * 7 }").is_ok());
+        assert!(run_eval("fn main() -> U64 { 1 / 0 }").is_err());
+        assert!(run_eval("fn main() -> Bool { 1 + true }").is_err());
+    }
+
+    /// Verify `run_stream_square` supports symbolic divisor 9999 and auto mode
+    /// while rejecting unsupported symbolic divisors.
+    ///
+    /// Topic: tests
+    #[test]
+    fn run_stream_square_handles_modes_and_rejections() {
+        assert!(
+            run_stream_square(&os_args(&["stream-square", "1", "200", "9999", "symbolic"])).is_ok()
+        );
+        assert!(run_stream_square(&os_args(&["stream-square", "1", "50", "7", "auto"])).is_ok());
+        assert!(run_stream_square(&os_args(&["stream-square", "1", "50", "7", "1"])).is_ok());
+        let err = run_stream_square(&os_args(&["stream-square", "1", "200", "7", "symbolic"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("E_STREAM"), "unexpected err: {err}");
+    }
 }

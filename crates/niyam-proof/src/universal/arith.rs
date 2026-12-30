@@ -395,3 +395,150 @@ pub(super) fn eval_num_binary(
         _ => Err(scope(span, "unsupported numeric operator")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::universal::VarSlot;
+
+    /// Build a minimal empty `ProofState` for arithmetic unit tests.
+    ///
+    /// Topic: tests
+    fn empty_state() -> ProofState {
+        ProofState {
+            venv_name: "venv0".into(),
+            env: Vec::new(),
+            param_senv: Vec::new(),
+            slots: Vec::new(),
+            rel_facts: Vec::new(),
+            eq_aliases: Vec::new(),
+            bool_facts: Vec::new(),
+            next_id: 0,
+            splits_remaining: 4,
+        }
+    }
+
+    /// Construct a constant `SymNum` with exact singleton interval `[v, v]`.
+    ///
+    /// Topic: tests
+    fn sym_const(v: u64) -> SymNum {
+        let bn = BigNat::from_u64(v);
+        SymNum {
+            term: v.to_string(),
+            bounds: Bounds {
+                lo: bn.clone(),
+                hi: bn.clone(),
+                lo_proof: format!("Nat.le_refl {v}"),
+                hi_proof: format!("Nat.le_refl {v}"),
+            },
+            eval: format!("num_const venv0 {v} (by decide)"),
+            shape: NumShape::Const(bn),
+        }
+    }
+
+    /// Verify `eval_num_binary` handles checked `Add`/`Mul` overflow differently
+    /// between executable and mathematical contract modes, and rejects bad ops.
+    ///
+    /// Topic: tests
+    #[test]
+    fn add_mul_and_unsupported_op_behavior() {
+        let sp = Span { start: 0, end: 0 };
+        let st = empty_state();
+        let max = sym_const(u64::MAX);
+        let two = sym_const(2);
+        assert_eq!(
+            eval_num_binary(Op::Add, &max, &two, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let spec_sum = eval_num_binary(Op::Add, &max, &two, true, sp, &st).unwrap();
+        assert!(spec_sum.bounds.hi > u64_max());
+        assert!(spec_sum.eval.starts_with("spec_add"));
+        assert_eq!(
+            eval_num_binary(Op::Mul, &max, &two, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let spec_prod = eval_num_binary(Op::Mul, &max, &two, true, sp, &st).unwrap();
+        assert!(spec_prod.eval.starts_with("spec_mul"));
+        assert_eq!(
+            eval_num_binary(Op::And, &two, &two, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_SCOPE"
+        );
+    }
+
+    /// Verify `eval_num_binary` enforces nonnegativity for `Sub`, nonzero divisors
+    /// for `Div`/`Rem`, and tracks `AddConst` shapes for slot offsets.
+    ///
+    /// Topic: tests
+    #[test]
+    fn sub_div_rem_and_slot_shift_shape() {
+        let sp = Span { start: 0, end: 0 };
+        let mut st = empty_state();
+        let x_bounds = Bounds {
+            lo: BigNat::from_u64(0),
+            hi: BigNat::from_u64(10),
+            lo_proof: "hxlo".into(),
+            hi_proof: "hxhi".into(),
+        };
+        st.slots.push(VarSlot {
+            term: "x".into(),
+            bounds: x_bounds.clone(),
+        });
+        let x = SymNum {
+            term: "x".into(),
+            bounds: x_bounds,
+            eval: "hx".into(),
+            shape: NumShape::Slot(0),
+        };
+        let one = sym_const(1);
+        let three = sym_const(3);
+        let ten = sym_const(10);
+        let zero = sym_const(0);
+
+        let shifted = eval_num_binary(Op::Add, &x, &one, false, sp, &st).unwrap();
+        assert!(matches!(
+            shifted.shape,
+            NumShape::AddConst {
+                base_slot: Some(0),
+                ..
+            }
+        ));
+        assert_eq!(
+            eval_num_binary(Op::Sub, &one, &three, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let diff = eval_num_binary(Op::Sub, &ten, &three, false, sp, &st).unwrap();
+        assert_eq!(diff.bounds.lo, BigNat::from_u64(7));
+        assert_eq!(diff.bounds.hi, BigNat::from_u64(7));
+        assert_eq!(
+            eval_num_binary(Op::Div, &ten, &zero, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let q = eval_num_binary(Op::Div, &ten, &three, false, sp, &st).unwrap();
+        assert_eq!(q.bounds.lo, BigNat::from_u64(3));
+        assert_eq!(q.bounds.hi, BigNat::from_u64(3));
+        assert_eq!(
+            eval_num_binary(Op::Rem, &ten, &zero, false, sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let r = eval_num_binary(Op::Rem, &ten, &three, false, sp, &st).unwrap();
+        assert_eq!(r.bounds.hi, BigNat::from_u64(2));
+    }
+}

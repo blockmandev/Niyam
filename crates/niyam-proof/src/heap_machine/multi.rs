@@ -1527,3 +1527,152 @@ pub(super) fn prepare_multi(
         Err(scope_at(f.span))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Canonical valid M8.8 multi-mapping conditional branch fixture.
+    ///
+    /// Topic: tests
+    const BRANCH_SRC: &str = r#"fn main(n: U64) -> U64
+        requires n <= 1023
+        ensures result <= 2068
+    {
+        let a0 = alloc_words(n + 2);
+        let b0 = alloc_words(n + 2);
+        let a1 = move(a0);
+        let b1 = move(b0);
+        let out = if n < 16 {
+            let a2 = write_word(a1, 0, n + 5);
+            let b2 = write_word(b1, n, n + 9);
+            let ba = borrow_shared(a2);
+            let va = read_word(ba, 0);
+            let ea = end_borrow(ba);
+            let vb = read_word(b2, n);
+            let fa = free(a2);
+            let fb = free(b2);
+            va + vb
+        } else {
+            let a2 = write_word(a1, n, n + 3);
+            let b2 = write_word(b1, 1, n + 11);
+            let bm = borrow_mut(b2);
+            let wm = write_word(bm, 1, n + 12);
+            let vb = read_word(bm, 1);
+            let eb = end_borrow(bm);
+            let va = read_word(a2, n);
+            let fa = free(a2);
+            let fb = free(b2);
+            va + vb
+        };
+        out
+    }"#;
+
+    /// Canonical valid M8.8 multi-mapping bounded loop fixture.
+    ///
+    /// Topic: tests
+    const LOOP_SRC: &str = r#"fn main(n: U64) -> U64
+        requires n <= 1023
+        ensures result <= 1050
+    {
+        let a0 = alloc_words(n + 16);
+        let b0 = alloc_words(n + 2);
+        let a1 = move(a0);
+        let b1 = move(b0);
+        let idx = repeat_verified(n, 0, state >= 0 && state <= 15, if state < 8 { state + 1 } else { state - 1 });
+        let a2 = write_word(a1, idx, idx + 5);
+        let b2 = write_word(b1, n, n + 7);
+        let ba = borrow_shared(a2);
+        let va = read_word(ba, idx);
+        let ea = end_borrow(ba);
+        let vb = read_word(b2, n);
+        let fa = free(a2);
+        let fb = free(b2);
+        va + vb
+    }"#;
+
+    /// Verify `prepare` lowers valid M8.8 branch and loop programs into
+    /// `MultiBranch`/`MultiLoop` plans with matching `Memory.lean` certificates.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prepare_multi_admits_branch_and_loop_with_memory_certs() {
+        let br = super::super::prepare(BRANCH_SRC).unwrap();
+        assert!(matches!(br.plan, HeapPlan::MultiBranch(_)));
+        assert!(br.memory_text.contains("branch_cleanup_deterministic"));
+        assert!(br.text.contains("branchPlan"));
+
+        let lp = super::super::prepare(LOOP_SRC).unwrap();
+        assert!(matches!(lp.plan, HeapPlan::MultiLoop(_)));
+        assert!(lp.memory_text.contains("run_preserves_wellFormed"));
+        assert!(lp.text.contains("loopPlan"));
+    }
+
+    /// Verify `prepare_multi` rejects asymmetric branch cleanup, leaks,
+    /// borrow writes, uninitialized reads, OOB indices, and loop cleanup ops.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prepare_multi_rejects_ownership_bounds_and_control_flow_violations() {
+        let cases = [
+            (
+                BRANCH_SRC.replace("write_word(a1, 0, n + 5)", "write_word(a1, 2, n + 5)"),
+                "E_HEAP_BOUNDS",
+            ),
+            (
+                BRANCH_SRC.replace("write_word(a1, 0, n + 5)", "write_word(missing, 0, n + 5)"),
+                "E_HEAP_INVALID_ID",
+            ),
+            (
+                BRANCH_SRC.replace("        let fb = free(b2);\n        va + vb\n    };", "        va + vb\n    };"),
+                "E_HEAP_BRANCH_CLEANUP",
+            ),
+            (
+                BRANCH_SRC.replace("        let va = read_word(ba, 0);", "        let bad = write_word(ba, 0, n + 1);\n        let va = read_word(ba, 0);"),
+                "E_HEAP_BORROW",
+            ),
+            (
+                BRANCH_SRC.replace("        let a2 = write_word(a1, 0, n + 5);", "        let a2 = move(a1);"),
+                "E_HEAP_UNINIT",
+            ),
+            (
+                LOOP_SRC.replace("state + 1", "free(a1)"),
+                "E_HEAP_LOOP_CLEANUP",
+            ),
+            (
+                LOOP_SRC.replace("    let fb = free(b2);\n", ""),
+                "E_HEAP_LEAK",
+            ),
+            (
+                LOOP_SRC.replace("result <= 1050", "result <= 100"),
+                "E_HEAP_POST",
+            ),
+        ];
+        for (src, expected) in cases {
+            let err = super::super::prepare(&src).expect_err(expected);
+            assert_eq!(err.code, expected, "unexpected error: {err}");
+        }
+    }
+
+    /// Verify `to_signed8_loop_param` and `HeapEnv` reject out-of-range immediates
+    /// and duplicate bindings, use-after-free, and double-free sequences.
+    ///
+    /// Topic: tests
+    #[test]
+    fn signed8_and_heap_env_handle_edge_cases() {
+        let sp = Span { start: 0, end: 0 };
+        assert_eq!(to_signed8_loop_param(0, "seed", sp).unwrap(), 0);
+        assert_eq!(to_signed8_loop_param(127, "seed", sp).unwrap(), 127);
+        assert_eq!(
+            to_signed8_loop_param(128, "seed", sp).unwrap_err().code,
+            "E_HEAP_IMMEDIATE"
+        );
+        let mut env = HeapEnv::new("n", 10);
+        env.bind("h", sp, HandleKind::Unit).unwrap();
+        assert_eq!(
+            env.bind("h", sp, HandleKind::Unit).unwrap_err().code,
+            "E_HEAP_LIFETIME"
+        );
+        assert_eq!(env.live_words_at_limit(), Some(0));
+    }
+}

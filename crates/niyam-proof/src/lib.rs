@@ -92,6 +92,20 @@ pub(crate) fn normalize_lf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// Return the normalized expression-level prefix of `proofs/Core.lean` up to
+/// `-- Structural list helpers`, closed with `end Niyam`, for callers that do
+/// not need IR lowering or modular call-guard theorems.
+///
+/// Topic: canonical proof text normalization
+pub(crate) fn core_expr_model() -> String {
+    let full = normalize_lf(MODEL);
+    if let Some((head, _)) = full.split_once("\n-- Structural list helpers") {
+        format!("{head}\nend Niyam\n")
+    } else {
+        full
+    }
+}
+
 /// Owned temporary directory used to pass generated Lean certificates to the
 /// checker and clean them up automatically on drop.
 ///
@@ -1049,6 +1063,21 @@ mod tests {
         assert_eq!(val_lf, val_crlf);
         assert_eq!(proof_lf, proof_crlf);
         assert!(!proof_lf.contains('\r'));
+    }
+
+    /// Verify `core_expr_model` returns the LF-normalized expression prefix of
+    /// `Core.lean` closed with `end Niyam`, while `prepare` keeps full `MODEL`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn core_expr_model_slices_cleanly_while_prepare_keeps_full_model() {
+        let prefix = core_expr_model();
+        assert!(!prefix.contains('\r'));
+        assert!(!prefix.contains("-- Structural list helpers"));
+        assert!(prefix.ends_with("end Niyam\n"));
+        assert!(prefix.len() < normalize_lf(MODEL).len());
+        let (full, _) = prepare("fn main() -> U64 { 42 }").unwrap();
+        assert!(full.contains("-- Structural list helpers"));
     }
 
     /// Exercise universal helper verification and confirm mutating helper0_post

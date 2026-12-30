@@ -142,25 +142,66 @@ fn heap_machine_adversarial_rejection_fails_closed() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
-/// Verify fail-closed tamper rejection on a built M8.8 heap-machine bundle
-/// across forged `program` + `manifest.txt`, `loop.lean`, and `io.lean`.
+/// Copy all top-level bundle files from `src` into a fresh isolated directory `dst`.
 ///
 /// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn assert_m88_bundle_tamper_rejected(root: &std::path::Path, bundle: &str) {
-    let verify = || {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(root)
-            .args(["verify-heap-machine", bundle, "512"])
-            .output()
-            .unwrap()
-    };
-    let dir = root.join(bundle);
+fn copy_bundle_dir(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            std::fs::copy(entry.path(), dst.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Run `verify-heap-machine` on one isolated bundle copy after applying `mutate`.
+///
+/// Topic: tests
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_bundle_case(
+    src_bundle: &std::path::Path,
+    prefix: &str,
+    mutate: impl FnOnce(&std::path::Path),
+    expected_err: Option<&str>,
+) {
+    let scratch = niyam_proof::Scratch::create(&std::env::temp_dir(), prefix).unwrap();
+    let dst = scratch.path().join("bundle");
+    copy_bundle_dir(src_bundle, &dst).unwrap();
+    mutate(&dst);
+    let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(scratch.path())
+        .args(["verify-heap-machine", "bundle", "512"])
+        .output()
+        .unwrap();
+    match expected_err {
+        None => assert!(
+            out.status.success(),
+            "{prefix}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        Some(code) => {
+            assert!(!out.status.success(), "{prefix} unexpectedly succeeded");
+            if !code.is_empty() {
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains(code),
+                    "{prefix}: expected {code}, got {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+    }
+}
+
+/// Mutate a bundle's `program` syscall immediate and forge its `manifest.txt` hash.
+///
+/// Topic: tests
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn forge_program_and_manifest(dir: &std::path::Path) {
     let exe = dir.join("program");
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    let mut modified = original.clone();
+    let mut modified = std::fs::read(&exe).unwrap();
     let pos = modified
         .windows(4)
         .position(|w| w == [0x6a, 11, 0x58, 0x0f])
@@ -168,6 +209,8 @@ fn assert_m88_bundle_tamper_rejected(root: &std::path::Path, bundle: &str) {
     modified[pos + 1] = 9;
     std::fs::write(&exe, &modified).unwrap();
     let hash = niyam_core::sha256_hex(&modified);
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
     let forged = record
         .lines()
         .map(|s| {
@@ -179,57 +222,81 @@ fn assert_m88_bundle_tamper_rejected(root: &std::path::Path, bundle: &str) {
         })
         .collect::<String>();
     std::fs::write(&manifest, forged).unwrap();
-    let reject = verify();
-    assert!(!reject.status.success());
-    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, &original).unwrap();
-    std::fs::write(&manifest, &record).unwrap();
-    assert!(verify().status.success());
-
-    for cert in ["loop.lean", "io.lean"] {
-        let p = dir.join(cert);
-        let orig = std::fs::read_to_string(&p).unwrap();
-        std::fs::write(&p, "tampered").unwrap();
-        assert!(!verify().status.success(), "{cert} tamper was not rejected");
-        std::fs::write(&p, orig).unwrap();
-        assert!(verify().status.success());
-    }
 }
 
-/// Exercise end-to-end M8.8 multi-mapping conditional branch and bounded loop
-/// native Linux x86-64 builds, exact execution parity, real RLIMIT_AS allocation
-/// failure unwind, and tamper rejection across `program`, `loop.lean`, `io.lean`,
-/// and forged `manifest.txt`.
+/// Verify positive replay and fail-closed tamper rejection on an M8.8
+/// heap-machine bundle using isolated scratch copies in two 2-thread scoped waves.
 ///
 /// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[test]
-#[ignore = "requires pinned Lean"]
-fn multi_heap_branch_and_loop_native_and_tamper() {
-    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-m88-test").unwrap();
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
-    let branch_file = tmp.path().join("multi_branch.nym");
-    std::fs::write(&branch_file, M88_BRANCH_SRC).unwrap();
-    let built = cli(&["build-heap-machine", branch_file.to_str().unwrap(), "512"]);
+fn assert_m88_bundle_replay_and_tamper(root: &std::path::Path, bundle: &str) {
+    let src_bundle = root.join(bundle);
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| run_bundle_case(&src_bundle, "niyam-m88-ok", |_| {}, None));
+        let b = scope.spawn(|| {
+            run_bundle_case(
+                &src_bundle,
+                "niyam-m88-bin",
+                forge_program_and_manifest,
+                Some("E_NATIVE_BYTES"),
+            )
+        });
+        a.join().unwrap();
+        b.join().unwrap();
+    });
+    std::thread::scope(|scope| {
+        let c = scope.spawn(|| {
+            run_bundle_case(
+                &src_bundle,
+                "niyam-m88-loop",
+                |dir| std::fs::write(dir.join("loop.lean"), "tampered").unwrap(),
+                Some(""),
+            )
+        });
+        let d = scope.spawn(|| {
+            run_bundle_case(
+                &src_bundle,
+                "niyam-m88-io",
+                |dir| std::fs::write(dir.join("io.lean"), "tampered").unwrap(),
+                Some(""),
+            )
+        });
+        c.join().unwrap();
+        d.join().unwrap();
+    });
+}
+
+/// Build an M8.8 heap-machine bundle in `tmp` and return its relative bundle path.
+///
+/// Topic: tests
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn build_m88_bundle(tmp: &std::path::Path, file_name: &str, src: &str) -> String {
+    let path = tmp.join(file_name);
+    std::fs::write(&path, src).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(tmp)
+        .args(["build-heap-machine", path.to_str().unwrap(), "512"])
+        .output()
+        .unwrap();
     assert!(
         built.status.success(),
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let bundle = String::from_utf8(built.stdout).unwrap();
-    let bundle = bundle.trim();
-    assert!(
-        cli(&["verify-heap-machine", bundle, "512"])
-            .status
-            .success()
-    );
-    let exe = tmp.path().join(bundle).join("program");
+    String::from_utf8(built.stdout).unwrap().trim().to_owned()
+}
+
+/// Exercise end-to-end M8.8 multi-mapping conditional branch native Linux x86-64
+/// execution parity, isolated tamper replay, and RLIMIT_AS allocation failure unwind.
+///
+/// Topic: tests
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn multi_heap_branch_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-m88-branch").unwrap();
+    let bundle = build_m88_bundle(tmp.path(), "multi_branch.nym", M88_BRANCH_SRC);
+    let exe = tmp.path().join(&bundle).join("program");
     for n in [0u64, 1, 15, 16, 17, 1023] {
         let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
         assert!(out.status.success(), "branch n={n}");
@@ -243,24 +310,35 @@ fn multi_heap_branch_and_loop_native_and_tamper() {
     let oob_in = Command::new(&exe).arg("1024").output().unwrap();
     assert_eq!(oob_in.status.code(), Some(2));
     assert!(oob_in.stdout.is_empty());
-    assert_m88_bundle_tamper_rejected(tmp.path(), bundle);
+    assert_m88_bundle_replay_and_tamper(tmp.path(), &bundle);
 
-    let loop_file = tmp.path().join("multi_loop.nym");
-    std::fs::write(&loop_file, M88_LOOP_SRC).unwrap();
-    let built_lp = cli(&["build-heap-machine", loop_file.to_str().unwrap(), "512"]);
-    assert!(
-        built_lp.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built_lp.stderr)
-    );
-    let bundle_lp = String::from_utf8(built_lp.stdout).unwrap();
-    let bundle_lp = bundle_lp.trim();
-    assert!(
-        cli(&["verify-heap-machine", bundle_lp, "512"])
-            .status
-            .success()
-    );
-    let exe_lp = tmp.path().join(bundle_lp).join("program");
+    let big_src = M88_BRANCH_SRC
+        .replace("n <= 1023", "n <= 524280")
+        .replace("result <= 2068", "result <= 1050000");
+    let big_bundle = build_m88_bundle(tmp.path(), "big_branch.nym", &big_src);
+    let exe_big = tmp.path().join(big_bundle).join("program");
+    let failed = Command::new("prlimit")
+        .arg("--as=6291456")
+        .arg("--")
+        .arg(&exe_big)
+        .arg("524280")
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(3));
+    assert!(failed.stdout.is_empty());
+}
+
+/// Exercise end-to-end M8.8 multi-mapping bounded loop native Linux x86-64
+/// execution parity and isolated tamper replay across two 2-thread scoped waves.
+///
+/// Topic: tests
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires pinned Lean"]
+fn multi_heap_loop_native_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-m88-loop").unwrap();
+    let bundle_lp = build_m88_bundle(tmp.path(), "multi_loop.nym", M88_LOOP_SRC);
+    let exe_lp = tmp.path().join(&bundle_lp).join("program");
     for n in [0u64, 1, 7, 8, 9, 25, 1023] {
         let out = Command::new(&exe_lp).arg(n.to_string()).output().unwrap();
         assert!(out.status.success(), "loop n={n}");
@@ -273,29 +351,5 @@ fn multi_heap_branch_and_loop_native_and_tamper() {
     let oob_lp = Command::new(&exe_lp).arg("1024").output().unwrap();
     assert_eq!(oob_lp.status.code(), Some(2));
     assert!(oob_lp.stdout.is_empty());
-
-    let big_src = M88_BRANCH_SRC
-        .replace("n <= 1023", "n <= 524280")
-        .replace("result <= 2068", "result <= 1050000");
-    let big_file = tmp.path().join("big_branch.nym");
-    std::fs::write(&big_file, big_src).unwrap();
-    let built_big = cli(&["build-heap-machine", big_file.to_str().unwrap(), "512"]);
-    assert!(
-        built_big.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built_big.stderr)
-    );
-    let exe_big = tmp
-        .path()
-        .join(String::from_utf8(built_big.stdout).unwrap().trim())
-        .join("program");
-    let failed = Command::new("prlimit")
-        .arg("--as=6291456")
-        .arg("--")
-        .arg(&exe_big)
-        .arg("524280")
-        .output()
-        .unwrap();
-    assert_eq!(failed.status.code(), Some(3));
-    assert!(failed.stdout.is_empty());
+    assert_m88_bundle_replay_and_tamper(tmp.path(), &bundle_lp);
 }

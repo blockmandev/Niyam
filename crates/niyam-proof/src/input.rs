@@ -1,6 +1,74 @@
 //! Universal source proof and bounded stack lowering for one runtime U64 input.
-use super::{MODEL, check_reports, env, err, normalize_lf, runtime::Code, universal};
+use super::{check_reports, core_expr_model, env, err, normalize_lf, runtime::Code, universal};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
+
+/// Required axiom-free reports for the base input certificate.
+///
+/// Topic: input proof generation
+const INPUT_REPORTS: &[&str] = &[
+    "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+    "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+    "'NiyamInput.input_slot' does not depend on any axioms",
+    "'NiyamInput.binary_eval' does not depend on any axioms",
+    "'NiyamInput.compile_correct' does not depend on any axioms",
+];
+
+/// Required axiom-free reports for the optimized (guard-eliminated) input certificate.
+///
+/// Topic: input proof generation
+const OPTIMIZED_REPORTS: &[&str] = &[
+    "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+    "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+    "'NiyamInputOptimize.word_agrees' does not depend on any axioms",
+    "'NiyamInputOptimize.nat_slot' does not depend on any axioms",
+    "'NiyamInputOptimize.unchecked_binary' does not depend on any axioms",
+    "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
+    "'NiyamInputOptimizationGenerated.optimized_ok' does not depend on any axioms",
+];
+
+/// Required axiom-free reports for the rewritten input certificate.
+///
+/// Topic: input proof generation
+const REWRITTEN_REPORTS: &[&str] = &[
+    "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+    "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+    "'NiyamInputRewrite.same' does not depend on any axioms",
+    "'NiyamInputRewrite.next' does not depend on any axioms",
+    "'NiyamInputRewrite.eval_pair' does not depend on any axioms",
+    "'NiyamInputRewrite.congr' does not depend on any axioms",
+    "'NiyamInputRewrite.checked_fin' does not depend on any axioms",
+    "'NiyamInputRewrite.right_rule' does not depend on any axioms",
+    "'NiyamInputRewrite.left_rule' does not depend on any axioms",
+    "'NiyamInputRewrite.add_zero' does not depend on any axioms",
+    "'NiyamInputRewrite.zero_add' does not depend on any axioms",
+    "'NiyamInputRewrite.sub_zero' does not depend on any axioms",
+    "'NiyamInputRewrite.mul_one' does not depend on any axioms",
+    "'NiyamInputRewrite.one_mul' does not depend on any axioms",
+    "'NiyamInputRewrite.mul_zero' does not depend on any axioms",
+    "'NiyamInputRewrite.zero_mul' does not depend on any axioms",
+    "'NiyamInputRewrite.fold' does not depend on any axioms",
+    "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewrite_compile' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
+];
+
+/// Required upstream and downstream axiom-free reports for the compact input certificate.
+///
+/// Topic: input proof generation
+const COMPACT_REPORTS: &[&str] = &[
+    "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+    "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewrite_compile' does not depend on any axioms",
+    "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
+    "'NiyamInputCompact.literal_correct' does not depend on any axioms",
+    "'NiyamInputCompact.input_correct' does not depend on any axioms",
+    "'NiyamInputCompact.combine_correct' does not depend on any axioms",
+    "'NiyamInputCompact.selection_correct' does not depend on any axioms",
+    "'NiyamInputCompactGenerated.selected_expand' does not depend on any axioms",
+    "'NiyamInputCompactGenerated.selected_ok' does not depend on any axioms",
+];
 
 /// Constructed only after the pinned kernel checks the universally quantified
 /// source and stack-body theorems. Native lowering and adapters remain trusted.
@@ -139,11 +207,11 @@ fn guards(e: &Expr, name: &str, out: &mut Vec<Code>, fuel: &mut usize) -> Result
         _ => Err(err("E_INPUT_SCOPE", "unsupported runtime precondition")),
     }
 }
-/// Verify an input-parameterized numeric program and emit a canonical LF Lean
-/// certificate tying the parsed tree, stack compilation, and universal spec.
+/// Parse, lower, and assemble the canonical LF Lean certificate for an
+/// input-parameterized numeric program without spawning Lean.
 ///
 /// Topic: input proof generation
-pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
+fn prepare_input(source: &str) -> Result<CheckedInput, Diagnostic> {
     // The existing closed-main profile is unchanged. This opt-in profile
     // type checks the single function as a library function.
     let program = niyam_core::check(niyam_syntax::parse(source)?, false)?;
@@ -170,18 +238,17 @@ pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
     }
     let tree = body(&f.body.result, name, &mut fuel)?;
     let code = tree.compile(0);
-    let tree_text = tree.lean();
-    let code_text = code.lean();
     let ir = program.ir();
     let ir_main = ir
         .functions
         .first()
         .ok_or_else(|| err("E_INPUT_SCOPE", "missing IR function for input profile"))?;
     let universal = universal::generate(ir_main, 0, ir, &[], &[])?;
+    let core_model = core_expr_model();
     let stack_model = include_str!("../../../proofs/Runtime.lean");
     let input_model = include_str!("../../../proofs/Input.lean");
     let text = normalize_lf(&format!(
-        r#"{MODEL}
+        r#"{core_model}
 {stack_model}
 {input_model}
 namespace NiyamInputGenerated
@@ -189,8 +256,8 @@ open Niyam
 set_option maxRecDepth 1024
 set_option maxHeartbeats 200000
 {universal}
-def inputTree : NiyamInput.Tree := {tree_text}
-def inputCode : NiyamRuntime.Code := {code_text}
+def inputTree : NiyamInput.Tree := {}
+def inputCode : NiyamRuntime.Code := {}
 theorem input_source : NiyamInput.source inputTree = helper0_body := rfl
 theorem input_compile : NiyamInput.compile inputTree 0 = inputCode := rfl
 theorem input_ok (a : Fin limit)
@@ -205,23 +272,13 @@ theorem input_ok (a : Fin limit)
 #print axioms helper0_ok
 #print axioms input_ok
 end NiyamInputGenerated
-"#
+"#,
+        tree.lean(),
+        code.lean()
     ));
     if text.len() > 262_144 {
         return Err(err("E_LIMIT", "generated input proof exceeds size limit"));
     }
-    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
-    check_reports(
-        &text,
-        &lean,
-        &[
-            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
-            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
-            "'NiyamInput.input_slot' does not depend on any axioms",
-            "'NiyamInput.binary_eval' does not depend on any axioms",
-            "'NiyamInput.compile_correct' does not depend on any axioms",
-        ],
-    )?;
     Ok(CheckedInput {
         source: source.to_owned(),
         text,
@@ -229,6 +286,18 @@ end NiyamInputGenerated
         body: code,
         tree,
     })
+}
+
+/// Verify an input-parameterized numeric program and emit a canonical LF Lean
+/// certificate tying the parsed tree, stack compilation, and universal spec
+/// in a single Lean checker pass.
+///
+/// Topic: input proof generation
+pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
+    let input = prepare_input(source)?;
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_reports(&input.text, &lean, INPUT_REPORTS)?;
+    Ok(input)
 }
 
 // The private constructor ensures the unchecked emitter receives only a body
@@ -245,12 +314,12 @@ impl CheckedOptimizedInput {
         &self.text
     }
 }
-/// Extend a checked input certificate with the guard-elimination proof in
-/// canonical LF form across Windows and Unix checkouts.
+/// Extend a prepared input certificate with the guard-elimination proof and
+/// check all required theorems in a single Lean pass.
 ///
 /// Topic: input proof generation
 pub fn check_optimized_input(source: &str) -> Result<CheckedOptimizedInput, Diagnostic> {
-    let input = check_input(source)?;
+    let input = prepare_input(source)?;
     let text = normalize_lf(&format!(
         r#"{}
 {}
@@ -285,19 +354,7 @@ end NiyamInputOptimizationGenerated
         ));
     }
     let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
-    check_reports(
-        &text,
-        &lean,
-        &[
-            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
-            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
-            "'NiyamInputOptimize.word_agrees' does not depend on any axioms",
-            "'NiyamInputOptimize.nat_slot' does not depend on any axioms",
-            "'NiyamInputOptimize.unchecked_binary' does not depend on any axioms",
-            "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
-            "'NiyamInputOptimizationGenerated.optimized_ok' does not depend on any axioms",
-        ],
-    )?;
+    check_reports(&text, &lean, OPTIMIZED_REPORTS)?;
     Ok(CheckedOptimizedInput { input, text })
 }
 
@@ -320,12 +377,12 @@ impl CheckedRewrittenInput {
         &self.text
     }
 }
-/// Extend a checked input certificate with the semantics-preserving rewrite
-/// proof in canonical LF form.
+/// Assemble the canonical LF rewrite certificate on top of `prepare_input`
+/// without spawning an intermediate Lean process.
 ///
 /// Topic: input proof generation
-pub fn check_rewritten_input(source: &str) -> Result<CheckedRewrittenInput, Diagnostic> {
-    let input = check_input(source)?;
+fn prepare_rewritten_input(source: &str) -> Result<CheckedRewrittenInput, Diagnostic> {
+    let input = prepare_input(source)?;
     let (tree, witness) = input.tree.rewrite();
     let body = tree.compile(0);
     let tree_text = tree.lean();
@@ -376,40 +433,23 @@ end NiyamInputRewriteGenerated
     if text.len() > 524_288 {
         return Err(err("E_LIMIT", "generated rewrite proof exceeds size limit"));
     }
-    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
-    check_reports(
-        &text,
-        &lean,
-        &[
-            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
-            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
-            "'NiyamInputRewrite.same' does not depend on any axioms",
-            "'NiyamInputRewrite.next' does not depend on any axioms",
-            "'NiyamInputRewrite.eval_pair' does not depend on any axioms",
-            "'NiyamInputRewrite.congr' does not depend on any axioms",
-            "'NiyamInputRewrite.checked_fin' does not depend on any axioms",
-            "'NiyamInputRewrite.right_rule' does not depend on any axioms",
-            "'NiyamInputRewrite.left_rule' does not depend on any axioms",
-            "'NiyamInputRewrite.add_zero' does not depend on any axioms",
-            "'NiyamInputRewrite.zero_add' does not depend on any axioms",
-            "'NiyamInputRewrite.sub_zero' does not depend on any axioms",
-            "'NiyamInputRewrite.mul_one' does not depend on any axioms",
-            "'NiyamInputRewrite.one_mul' does not depend on any axioms",
-            "'NiyamInputRewrite.mul_zero' does not depend on any axioms",
-            "'NiyamInputRewrite.zero_mul' does not depend on any axioms",
-            "'NiyamInputRewrite.fold' does not depend on any axioms",
-            "'NiyamInputOptimize.unchecked_correct' does not depend on any axioms",
-            "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
-            "'NiyamInputRewriteGenerated.rewrite_compile' does not depend on any axioms",
-            "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
-        ],
-    )?;
     Ok(CheckedRewrittenInput {
         input,
         tree,
         body,
         text,
     })
+}
+
+/// Extend a prepared input certificate with the semantics-preserving rewrite
+/// proof and verify all required theorems in a single Lean pass.
+///
+/// Topic: input proof generation
+pub fn check_rewritten_input(source: &str) -> Result<CheckedRewrittenInput, Diagnostic> {
+    let rewritten = prepare_rewritten_input(source)?;
+    let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
+    check_reports(&rewritten.text, &lean, REWRITTEN_REPORTS)?;
+    Ok(rewritten)
 }
 
 // Register-selection plan proposed by Rust and bound to the exact rewritten
@@ -466,12 +506,12 @@ impl CheckedCompactInput {
         &self.text
     }
 }
-/// Extend a checked rewrite certificate with the selected compact plan proof in
-/// canonical LF form across Windows and Unix checkouts.
+/// Extend a prepared rewrite certificate with the selected compact plan proof
+/// and verify all eleven upstream and downstream axiom reports in one Lean pass.
 ///
 /// Topic: input proof generation
 pub fn check_compact_input(source: &str) -> Result<CheckedCompactInput, Diagnostic> {
-    let rewritten = check_rewritten_input(source)?;
+    let rewritten = prepare_rewritten_input(source)?;
     let plan = CompactPlan::select(&rewritten.tree);
     let plan_text = plan.lean();
     let text = normalize_lf(&format!(
@@ -514,20 +554,7 @@ end NiyamInputCompactGenerated
         return Err(err("E_LIMIT", "generated compact proof exceeds size limit"));
     }
     let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
-    check_reports(
-        &text,
-        &lean,
-        &[
-            "'NiyamInputRewriteGenerated.rewrite_ok' does not depend on any axioms",
-            "'NiyamInputRewriteGenerated.rewritten_ok' does not depend on any axioms",
-            "'NiyamInputCompact.literal_correct' does not depend on any axioms",
-            "'NiyamInputCompact.input_correct' does not depend on any axioms",
-            "'NiyamInputCompact.combine_correct' does not depend on any axioms",
-            "'NiyamInputCompact.selection_correct' does not depend on any axioms",
-            "'NiyamInputCompactGenerated.selected_expand' does not depend on any axioms",
-            "'NiyamInputCompactGenerated.selected_ok' does not depend on any axioms",
-        ],
-    )?;
+    check_reports(&text, &lean, COMPACT_REPORTS)?;
     Ok(CheckedCompactInput {
         rewritten,
         plan,
@@ -538,6 +565,31 @@ end NiyamInputCompactGenerated
 #[cfg(test)]
 mod rewrite_tests {
     use super::*;
+
+    /// Verify `prepare_input` and `prepare_rewritten_input` succeed purely
+    /// without invoking Lean, use `core_expr_model`, and `COMPACT_REPORTS`
+    /// pins all eleven upstream and downstream axiom reports.
+    ///
+    /// Topic: tests
+    #[test]
+    fn pure_input_preparation_and_compact_reports_pin_all_obligations() {
+        let src = "fn main(x: U64) -> U64 requires x <= 10 { (x + 0) * 1 + 2 }";
+        let input = prepare_input(src).unwrap();
+        assert!(!input.text().contains("-- Structural list helpers"));
+        assert!(input.text().contains("theorem input_ok"));
+        let rewritten = prepare_rewritten_input(src).unwrap();
+        assert!(rewritten.text().contains("theorem rewrite_ok"));
+        assert!(rewritten.text().contains("theorem rewrite_compile"));
+        assert_eq!(COMPACT_REPORTS.len(), 11);
+        for required in [
+            "'NiyamInputGenerated.helper0_ok' does not depend on any axioms",
+            "'NiyamInputGenerated.input_ok' does not depend on any axioms",
+            "'NiyamInputRewriteGenerated.rewrite_compile' does not depend on any axioms",
+            "'NiyamInputCompactGenerated.selected_ok' does not depend on any axioms",
+        ] {
+            assert!(COMPACT_REPORTS.contains(&required), "missing {required}");
+        }
+    }
 
     #[test]
     #[ignore = "requires pinned Lean"]

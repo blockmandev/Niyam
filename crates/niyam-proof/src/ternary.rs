@@ -63,3 +63,43 @@ end NiyamGenerated
     )?;
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verify `check_ternary_shape` rejects invalid dimensions, alignment,
+    /// repeat counts, and modes with `E_AI_SHAPE`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn check_ternary_shape_rejects_invalid_shapes() {
+        for (rows, cols, repeats, mode) in [
+            (0, 128, 1, 0),
+            (8193, 128, 1, 0),
+            (1, 0, 1, 0),
+            (1, 64, 1, 0),
+            (1, 130, 1, 0),
+            (1, 8320, 1, 0),
+            (1, 128, 0, 0),
+            (1, 128, 129, 0),
+            (1, 128, 1, 3),
+        ] {
+            let err = check_ternary_shape(rows, cols, repeats, mode).unwrap_err();
+            assert_eq!(err.code, "E_AI_SHAPE", "({rows},{cols},{repeats},{mode})");
+        }
+    }
+
+    /// Verify boundary valid shapes pass validation and fail closed only at
+    /// the Lean checker stage when unavailable or rejected.
+    ///
+    /// Topic: tests
+    #[test]
+    fn check_ternary_shape_accepts_boundary_dimensions_for_checking() {
+        for (rows, cols, repeats, mode) in [(1, 128, 1, 0), (8192, 8192, 128, 2)] {
+            if let Err(err) = check_ternary_shape(rows, cols, repeats, mode) {
+                assert_ne!(err.code, "E_AI_SHAPE");
+            }
+        }
+    }
+}
