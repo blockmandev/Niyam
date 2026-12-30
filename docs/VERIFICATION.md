@@ -5,6 +5,7 @@
 - Provisioning: pinned Linux runner and checker
 - Running checks: workspace baseline and proof replay
 - Assurance boundary: what each proof or check establishes
+- Track acceptance gates: entry, proof, negative and TCB boundaries for r7, r9 and r10
 
 ## Provisioning
 
@@ -35,8 +36,20 @@ timeout 600s cargo test --workspace --locked
 | Evidence | Scope |
 | --- | --- |
 | Closed-main certificate | Lean checks typing, definedness and the concrete witness of the modeled source, with applicable contracts and reached call guards. The evaluator proposes the witness. |
-| Universal numeric helper theorem | The interval-supported helper subset is checked for all typed inputs satisfying the precondition. General modular calls and formal source-lowering correspondence remain open. |
-| Ownership certificate | A closed resource trace proves its specified transitions, prefix budget and cleanup in the separate model. Allocator correspondence is a separate obligation. |
-| Runtime or native profile | Byte replay and size budgets give artifact evidence. Instruction correspondence applies to the explicitly modeled subset. |
+| Universal numeric helper theorem | `proofs/Core.lean` checks canonical typed IR (`niyam-ir-v1` / `core-model-v1`), modular helper-to-helper contracts (`Niyam.guard_modular`), and IR-to-core lowering correspondence (`Niyam.ir_lower_program_correct`) axiom-free across all 13 named core theorems. Lexer/parser and AST-to-IR lowering remain trusted. |
+| Ownership certificate | A closed resource trace proves its specified transitions, prefix budget and cleanup in `proofs/Memory.lean` (151 axiom-free theorems). Native allocator correspondence and surface `.nym` ownership syntax remain separate obligations. |
+| Runtime or native profile | Byte replay and size budgets give artifact evidence. Instruction correspondence applies strictly to the explicitly modeled subset per profile, not full ISA or OS loader correctness. |
 
-Trust the pinned Lean kernel and approved axioms. The parser, source-to-model translation, proof plumbing and unmodeled portions of each profile remain in the trusted base. The Rust-backed profile also trusts rustc and the linker. Loading, syscall adapters and platform behavior remain assumptions where the theorem does not cover them. Strict admission rejects an unsupported obligation, failed checker or rejected proof. Tests, solver verdicts, hashes and rebuilds cannot establish a theorem by themselves. See the [root architecture](../ARCHITECTURE.md), [proof model](../proofs/README.md) and [security guide](SECURITY.md).
+Trust the pinned Lean kernel and approved axioms. The parser, AST-to-IR translation, proof plumbing and unmodeled portions of each profile remain in the trusted base. The Rust-backed profile also trusts rustc and the linker. Loading, syscall adapters and platform behavior remain assumptions where the theorem does not cover them. Strict admission rejects an unsupported obligation, failed checker or rejected proof. Tests, solver verdicts, hashes and rebuilds cannot establish a theorem by themselves. See the [root architecture](../ARCHITECTURE.md), [proof model](../proofs/README.md) and [security guide](SECURITY.md).
+
+## Track acceptance gates
+
+Exact entry criteria, Lean proof obligations, negative test cases, and trusted computing base boundaries are pinned per track in [ROADMAP.md](ROADMAP.md) and verified with the commands in [TESTING.md](TESTING.md):
+
+| Track | Entry gate | Proved layer / Lean obligations | Trusted layer (outside proof) |
+| --- | --- | --- | --- |
+| r7 (M6–M7 direct ELF x86-64) | m1 (M1, M2, M8) green on pinned Linux x86-64 with LF Git blobs and tmpfs scratch. | Modeled instruction subsets, ELF layout/budget checks, and exact byte replay across `proofs/Runtime.lean`, `proofs/Native.lean`, `proofs/NativeControlFlowTests.lean`, `proofs/Input.lean`, `proofs/InputOptimize.lean`, `proofs/InputRewrite.lean`, `proofs/InputCompact.lean`, and `proofs/NativeIO.lean` (axiom-free). Promotion out of experimental requires lowering correspondence covering both branch paths. | Linux kernel ELF loader, virtual memory/syscall ABI, CPU ISA beyond modeled subset, `argv`/`envp`, unmodeled wrapper setup/exit, and unproved Rust lowering. |
+| r9 (E1–E6 execution and scalability) | m1 green with zero regressions; explicit bounded scope and threshold declared before each E4–E6 slice. | `proofs/ExecutionGraph.lean` (pinned `propext`-only subset; strict axiom-free unchanged), `proofs/CompilerDag.lean`, `proofs/NativeStream.lean`, and `proofs/OptimizationLaws.lean` (axiom-free). Requires deterministic first-match parity, ordered faults, and bounded `O(P)` auxiliary state. | Unproved host Rust execution/schedulers, OS threads/affinity/NUMA/syscalls, E6 network/distributed fault assumptions, and unlowered E4/E5 rewrites. |
+| r10 (AI1–AI10+ synthetic ternary inference) | M1/M2/M8 complete for internal selection; r7 and r9 complete before execution. | `proofs/TernaryKernel.lean`, `proofs/TernaryModel.lean`, `proofs/TernaryParallel.lean`, `proofs/TernarySession.lean`, `proofs/TernaryTransformer.lean`, `proofs/TernaryTune.lean`, `proofs/Pack5SIMD.lean`, `proofs/Pack5Blocked.lean`, and `proofs/SparseTernary.lean` with pinned per-file axiom reports and unpacked integer matvec oracle parity. | Host Rust wrappers and AVX2/SIMD intrinsics, x86/AVX2 ISA semantics, OS scheduler/allocator, `f32` rounding, INT8 quantization error, and unauthenticated checkpoint provenance. Experimental synthetic inference only — not production trained-model serving. |
+
+No track may claim machine-code verification or production trained-model serving without the corresponding connecting proof and independent reproduction evidence.

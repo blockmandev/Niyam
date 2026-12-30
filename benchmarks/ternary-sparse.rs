@@ -20,8 +20,14 @@ use std::{
     path::Path,
 };
 
+// Base-3 place values used to pack five ternary weights ({0, 1, 2}) into one byte.
+// Topic: ternary sparse encoding
 const POW: [u8; 5] = [1, 3, 9, 27, 81];
+// Packed byte value representing five zero weights (1*1 + 1*3 + 1*9 + 1*27 + 1*81).
+// Topic: ternary sparse encoding
 const ZERO: u8 = 121;
+// Builds the 128-entry split lookup table expanding packed base-3 codes to 2-bit lanes.
+// Topic: ternary sparse encoding
 #[cfg(target_arch = "x86_64")]
 const fn table() -> [[u8; 64]; 2] {
     let mut t = [[0; 64]; 2];
@@ -38,15 +44,21 @@ const fn table() -> [[u8; 64]; 2] {
     }
     t
 }
+// Precomputed split lookup table consumed by `group_eval` via AVX-512 `permutex2var`.
+// Topic: ternary sparse encoding
 #[cfg(target_arch = "x86_64")]
 static PACKED: [[u8; 64]; 2] = table();
 
+// Deterministic 64-bit LCG step returning the high 32 bits for synthetic fixture generation.
+// Topic: ternary matvec cli
 fn next(s: &mut u64) -> u32 {
     *s = s
         .wrapping_mul(6364136223846793005)
         .wrapping_add(1442695040888963407);
     (*s >> 32) as u32
 }
+// Packs a ternary row ({0, 1, 2}) into base-3 bytes of five weights each, zero-padding the tail.
+// Topic: ternary sparse encoding
 fn pack5(row: &[u8]) -> Vec<u8> {
     row.chunks(5)
         .map(|g| {
@@ -57,6 +69,8 @@ fn pack5(row: &[u8]) -> Vec<u8> {
         })
         .collect()
 }
+// Encodes packed base-3 groups in 64-byte tiles with a presence mask followed by non-zero bytes.
+// Topic: ternary sparse encoding
 fn encode_groups(row: &[u8], out: &mut Vec<u8>) {
     for g in row.chunks(64) {
         let mut mask = 0u64;
@@ -69,6 +83,8 @@ fn encode_groups(row: &[u8], out: &mut Vec<u8>) {
         out.extend(g.iter().copied().filter(|&b| b != ZERO));
     }
 }
+// Encodes ternary weights in 64-element tiles with a non-zero mask followed by packed sign bits.
+// Topic: ternary sparse encoding
 fn encode_signs(row: &[u8], out: &mut Vec<u8>) {
     for g in row.chunks(64) {
         let (mut mask, mut signs, mut n) = (0u64, 0u64, 0);
@@ -83,6 +99,8 @@ fn encode_signs(row: &[u8], out: &mut Vec<u8>) {
         out.extend(&signs.to_le_bytes()[..(n as usize).div_ceil(8)]);
     }
 }
+// Generates deterministic pack2, pack5, groups, signs, and expected output fixtures on disk.
+// Topic: ternary matvec cli
 fn make(rows: usize, cols: usize, zero: u32, cluster: bool, dir: &Path) {
     assert!(zero <= 100);
     let mut s = 0x4bc73b48b4ba1e87;
@@ -133,17 +151,25 @@ fn make(rows: usize, cols: usize, zero: u32, cluster: bool, dir: &Path) {
     println!("{nz}");
 }
 
+// Returns a bitmask with the lowest `n` bits set (handling `n == 64` without shift overflow).
+// Topic: ternary sparse encoding
 fn low_mask(n: usize) -> u64 {
     if n == 64 { u64::MAX } else { (1u64 << n) - 1 }
 }
+// Consumes and returns exactly `n` bytes from the front of `data`, or `None` if truncated.
+// Topic: ternary sparse encoding
 fn take<'a>(data: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
     let (head, tail) = data.split_at_checked(n)?;
     *data = tail;
     Some(head)
 }
+// Reads the next little-endian 64-bit tile mask from `data`, advancing the slice.
+// Topic: ternary sparse encoding
 fn mask(data: &mut &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(take(data, 8)?.try_into().ok()?))
 }
+// Validates `rows` encoded sparse tiles (`groups` or `signs`) and returns the trailing unconsumed bytes.
+// Topic: ternary sparse encoding
 fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> Option<&[u8]> {
     for _ in 0..rows {
         for start in (0..units).step_by(64) {
@@ -164,6 +190,8 @@ fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> O
     }
     Some(data)
 }
+// Validates that `data` contains exactly `rows` encoded sparse tiles with no trailing bytes.
+// Topic: ternary sparse encoding
 #[cfg(any(target_arch = "x86_64", test))]
 fn validate(data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
     validate_prefix(data, rows, units, signs)?
@@ -171,6 +199,8 @@ fn validate(data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
         .then_some(())
 }
 
+// Transposes activation bytes into 64-group AVX-512 tiles and precomputes each tile's signed sum.
+// Topic: ternary matvec execution
 #[cfg(target_arch = "x86_64")]
 fn prepare_groups(a: &[u8]) -> Vec<([[i8; 64]; 5], i32)> {
     let groups = a.len().div_ceil(5);
@@ -185,6 +215,8 @@ fn prepare_groups(a: &[u8]) -> Vec<([[i8; 64]; 5], i32)> {
         })
         .collect()
 }
+// Evaluates validated sparse base-3 group weights using AVX-512 expand-load and VNNI dot products.
+// Topic: ternary matvec execution
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bw,avx512vnni,avx512vbmi,avx512vbmi2")]
 unsafe fn group_eval(mut weights: &[u8], tiles: &[([[i8; 64]; 5], i32)], y: &mut [i32]) {
@@ -238,12 +270,16 @@ unsafe fn group_eval(mut weights: &[u8], tiles: &[([[i8; 64]; 5], i32)], y: &mut
     }
 }
 
+// Packs activation bytes into zero-padded 64-byte tiles for AVX-512 sign-mask evaluation.
+// Topic: ternary matvec execution
 #[cfg(target_arch = "x86_64")]
 fn prepare_signs(a: &[u8]) -> Vec<[u8; 64]> {
     a.chunks(64)
         .map(|g| std::array::from_fn(|i| g.get(i).copied().unwrap_or(0)))
         .collect()
 }
+// Evaluates validated sparse sign-encoded weights using BMI2 `pdep` and AVX-512 VNNI dot products.
+// Topic: ternary matvec execution
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bw,avx512vnni,bmi2")]
 unsafe fn sign_eval(mut weights: &[u8], tiles: &[[u8; 64]], y: &mut [i32]) {
@@ -285,6 +321,8 @@ fn supported(mode: &str) -> bool {
         _ => false,
     }
 }
+// Non-x86_64 fallback reporting no SIMD kernel availability so callers stay on safe scalar paths.
+// Topic: ternary matvec execution
 #[cfg(not(target_arch = "x86_64"))]
 fn supported(_mode: &str) -> bool {
     false
@@ -377,22 +415,191 @@ fn fail(prefix: &str, msg: &str) -> ! {
     eprintln!("{prefix}: {msg}");
     std::process::exit(1)
 }
+// Writes little-endian i32 results to stdout and optionally flushes.
+// Topic: ternary matvec cli
+fn write_i32_le_stdout(values: &[i32], flush: bool) -> Result<(), &'static str> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    for &v in values {
+        out.write_all(&v.to_le_bytes())
+            .map_err(|_| "output write failed")?;
+    }
+    if flush {
+        out.flush().map_err(|_| "output flush failed")?;
+    }
+    Ok(())
+}
+// Handles the `supported <mode>` CLI query by exiting 0 when supported and 1 otherwise.
+// Topic: ternary matvec cli
+fn run_supported_cli(args: &[String]) -> ! {
+    let query = match args.get(2) {
+        Some(q) if args.len() == 3 => q.as_str(),
+        _ => fail("E_CLI", "usage: supported <mode>"),
+    };
+    std::process::exit(if supported(query) { 0 } else { 1 })
+}
+// Parses and validates `<rows>` and `<cols>` CLI arguments for fixed or flexible column layouts.
+// Topic: ternary matvec cli
+fn parse_shape_args(args: &[String], flexible_cols: bool) -> Result<(usize, usize), &'static str> {
+    let rows = parse_usize_arg(args, 2, "invalid rows")?;
+    let cols = parse_usize_arg(args, 3, "invalid cols")?;
+    let valid_cols = if flexible_cols {
+        (1..=8192).contains(&cols)
+    } else {
+        (128..=8192).contains(&cols) && cols % 128 == 0
+    };
+    if !(1..=8192).contains(&rows) || !valid_cols {
+        return Err("invalid rows or cols");
+    }
+    Ok((rows, cols))
+}
+// Validates and executes the `make` fixture-generation CLI subcommand.
+// Topic: ternary matvec cli
+fn run_make_cli(args: &[String], rows: usize, cols: usize) -> Result<(), &'static str> {
+    if args.len() != 7 {
+        return Err("usage: make <rows> <cols> <zero_pct> <random|cluster> <dir>");
+    }
+    let zero: u32 = args[4].parse().map_err(|_| "invalid zero percentage")?;
+    if zero > 100 {
+        return Err("invalid zero percentage");
+    }
+    make(rows, cols, zero, args[5] == "cluster", Path::new(&args[6]));
+    Ok(())
+}
+// Rejects unsupported non-`make`/non-`stream` CLI modes before reading stdin.
+// Topic: ternary matvec cli
+fn validate_cli_mode(mode: &str, is_parallel: bool) -> Result<(), &'static str> {
+    let ok = mode == "tune"
+        || (is_parallel && (mode == "scalar" || supported(mode)))
+        || (matches!(mode, "packed1" | "groups" | "signs") && supported(mode));
+    if !ok {
+        return Err("unsupported mode");
+    }
+    Ok(())
+}
+// Parses worker/cap arguments, invokes `tune::run`, and writes little-endian results to stdout.
+// Topic: ternary matvec cli
+fn run_tune_cli(
+    args: &[String],
+    buf: Vec<u8>,
+    rows: usize,
+    cols: usize,
+    reps: usize,
+) -> Result<(), &'static str> {
+    let workers = match args.get(5) {
+        Some(s) if s == "auto" => 8,
+        Some(_) => parse_usize_arg(args, 5, "invalid workers")?,
+        None => return Err("missing workers"),
+    };
+    let cap = if args.len() >= 7 {
+        parse_usize_arg(args, 6, "invalid cap")?
+    } else {
+        0
+    };
+    let result = tune::run(buf, rows, cols, reps, workers, cap)?;
+    write_i32_le_stdout(&result, false)
+}
+// Parses worker count, runs `parallel::run`, writes results to stdout, and reports peak RSS.
+// Topic: ternary matvec cli
+fn run_parallel_cli(
+    mode: &str,
+    args: &[String],
+    w: &[u8],
+    a: &[u8],
+    rows: usize,
+    reps: usize,
+) -> Result<(), &'static str> {
+    let workers = match args.get(5) {
+        Some(s) if s == "auto" => std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(64),
+        Some(_) => parse_usize_arg(args, 5, "invalid workers")?,
+        None => return Err("missing workers"),
+    };
+    let mut y = vec![0; rows];
+    parallel::run(mode, w, a, &mut y, workers, reps)?;
+    write_i32_le_stdout(&y, true)?;
+    report_peak_rss();
+    Ok(())
+}
+// Validates and executes direct single-threaded x86_64 SIMD modes (`packed1`, `groups`, `signs`).
+// Topic: ternary matvec cli
+#[cfg(target_arch = "x86_64")]
+fn run_direct_simd_cli(
+    mode: &str,
+    w: &[u8],
+    a: &[u8],
+    rows: usize,
+    cols: usize,
+    reps: usize,
+) -> Result<(), &'static str> {
+    let units = if mode == "signs" {
+        cols
+    } else {
+        cols.div_ceil(5)
+    };
+    if mode == "packed1" {
+        if w.len() != rows * units || w.iter().any(|&b| b >= 243) {
+            return Err("invalid packed1 input");
+        }
+    } else if validate(w, rows, units, mode == "signs").is_none() {
+        return Err("invalid sparse input");
+    }
+    let acts: Vec<[i16; 5]> = a
+        .chunks(5)
+        .map(|g| std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8)))
+        .collect();
+    let mut y = vec![0; rows];
+    for _ in 0..reps {
+        match mode {
+            "packed1" => simd::evaluate(
+                mode,
+                black_box(w),
+                black_box(&acts),
+                black_box(&simd::Prepared::planar_only(&acts)),
+                black_box(&mut y),
+            ),
+            "groups" => unsafe {
+                group_eval(
+                    black_box(w),
+                    black_box(&prepare_groups(a)),
+                    black_box(&mut y),
+                )
+            },
+            "signs" => unsafe {
+                sign_eval(
+                    black_box(w),
+                    black_box(&prepare_signs(a)),
+                    black_box(&mut y),
+                )
+            },
+            _ => return Err("unsupported mode"),
+        }
+        black_box(&y);
+    }
+    write_i32_le_stdout(&y, false)
+}
+// Non-x86_64 fallback rejecting direct SIMD modes cleanly.
+// Topic: ternary matvec cli
+#[cfg(not(target_arch = "x86_64"))]
+fn run_direct_simd_cli(
+    _mode: &str,
+    _w: &[u8],
+    _a: &[u8],
+    _rows: usize,
+    _cols: usize,
+    _reps: usize,
+) -> Result<(), &'static str> {
+    Err("unsupported mode")
+}
 // Entry point dispatching `supported`, `make`, `stream-*`, `tune`, `parallel-*`, and direct SIMD modes.
 // Topic: ternary matvec cli
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let raw_mode = match args.get(1) {
-        Some(m) => m.as_str(),
-        None => fail("E_CLI", "missing mode argument"),
-    };
+    let raw_mode = args.get(1).map_or_else(|| fail("E_CLI", "missing mode argument"), String::as_str);
     let parallel_mode = raw_mode.strip_prefix("parallel-");
     let mode = parallel_mode.unwrap_or(raw_mode);
     if mode == "supported" {
-        let query = match args.get(2) {
-            Some(q) if args.len() == 3 => q.as_str(),
-            _ => fail("E_CLI", "usage: supported <mode>"),
-        };
-        std::process::exit(if supported(query) { 0 } else { 1 })
+        run_supported_cli(&args);
     }
     if let Some(kind) = mode.strip_prefix("stream-") {
         if let Err(e) = run_stream_cli(kind, &args) {
@@ -400,162 +607,31 @@ fn main() {
         }
         return;
     }
-    let rows = match parse_usize_arg(&args, 2, "invalid rows") {
-        Ok(v) => v,
-        Err(e) => fail("E_CLI", e),
-    };
-    let cols = match parse_usize_arg(&args, 3, "invalid cols") {
-        Ok(v) => v,
-        Err(e) => fail("E_CLI", e),
-    };
     let flexible_cols = mode == "tune" || parallel_mode.is_some();
-    let valid_cols = if flexible_cols {
-        (1..=8192).contains(&cols)
-    } else {
-        (128..=8192).contains(&cols) && cols % 128 == 0
-    };
-    if !(1..=8192).contains(&rows) || !valid_cols {
-        fail("E_CLI", "invalid rows or cols");
-    }
+    let (rows, cols) = parse_shape_args(&args, flexible_cols).unwrap_or_else(|e| fail("E_CLI", e));
     if mode == "make" {
-        if args.len() != 7 {
-            fail("E_CLI", "usage: make <rows> <cols> <zero_pct> <random|cluster> <dir>");
-        }
-        let zero: u32 = match args[4].parse() {
-            Ok(v) if v <= 100 => v,
-            _ => fail("E_CLI", "invalid zero percentage"),
-        };
-        make(rows, cols, zero, args[5] == "cluster", Path::new(&args[6]));
+        run_make_cli(&args, rows, cols).unwrap_or_else(|e| fail("E_CLI", e));
         return;
     }
-    if !(mode == "tune"
-        || (parallel_mode.is_some() && (mode == "scalar" || supported(mode)))
-        || (matches!(mode, "packed1" | "groups" | "signs") && supported(mode)))
-    {
-        fail("E_CLI", "unsupported mode");
-    }
+    validate_cli_mode(mode, parallel_mode.is_some()).unwrap_or_else(|e| fail("E_CLI", e));
     let reps = match parse_usize_arg(&args, 4, "invalid reps") {
         Ok(v) if (1..=128).contains(&v) => v,
         _ => fail("E_CLI", "invalid reps"),
     };
     // All encodings fit <= 2 bits per actual weight plus conservative tile/header overhead.
-    let max = match stream_max_bytes(rows, cols, 1) {
-        Some(v) => v,
-        None => fail("E_CLI", "input limit overflow"),
-    };
-    let buf = match read_bounded_stdin(cols, max) {
-        Ok(b) => b,
-        Err(e) => fail("E_CLI", e),
-    };
+    let max = stream_max_bytes(rows, cols, 1).unwrap_or_else(|| fail("E_CLI", "input limit overflow"));
+    let buf = read_bounded_stdin(cols, max).unwrap_or_else(|e| fail("E_CLI", e));
     if mode == "tune" {
-        let workers = match args.get(5) {
-            Some(s) if s == "auto" => 8,
-            Some(_) => match parse_usize_arg(&args, 5, "invalid workers") {
-                Ok(v) => v,
-                Err(e) => fail("E_TUNE", e),
-            },
-            None => fail("E_TUNE", "missing workers"),
-        };
-        let cap = if args.len() >= 7 {
-            match parse_usize_arg(&args, 6, "invalid cap") {
-                Ok(v) => v,
-                Err(e) => fail("E_TUNE", e),
-            }
-        } else {
-            0
-        };
-        let result = tune::run(buf, rows, cols, reps, workers, cap).unwrap_or_else(|e| {
-            fail("E_TUNE", e);
-        });
-        let mut out = io::stdout().lock();
-        for v in result {
-            if out.write_all(&v.to_le_bytes()).is_err() {
-                fail("E_TUNE", "output write failed");
-            }
-        }
+        run_tune_cli(&args, buf, rows, cols, reps).unwrap_or_else(|e| fail("E_TUNE", e));
         return;
     }
     let (a, w) = buf.split_at(cols);
-    if parallel_mode.is_some() {
-        let workers = match args.get(5) {
-            Some(s) if s == "auto" => std::thread::available_parallelism()
-                .map_or(1, |n| n.get())
-                .min(64),
-            Some(_) => match parse_usize_arg(&args, 5, "invalid workers") {
-                Ok(v) => v,
-                Err(e) => fail("E_CLI", e),
-            },
-            None => fail("E_CLI", "missing workers"),
-        };
-        let mut y = vec![0; rows];
-        if let Err(e) = parallel::run(mode, w, a, &mut y, workers, reps) {
-            fail("E_CLI", e);
-        }
-        let mut out = io::stdout().lock();
-        for v in y {
-            if out.write_all(&v.to_le_bytes()).is_err() {
-                fail("E_CLI", "output write failed");
-            }
-        }
-        if out.flush().is_err() {
-            fail("E_CLI", "output flush failed");
-        }
-        report_peak_rss();
-        return;
-    }
-    #[cfg(target_arch = "x86_64")]
-    {
-        let units = if mode == "signs" {
-            cols
-        } else {
-            cols.div_ceil(5)
-        };
-        if mode == "packed1" {
-            if w.len() != rows * units || w.iter().any(|&b| b >= 243) {
-                fail("E_CLI", "invalid packed1 input");
-            }
-        } else if validate(w, rows, units, mode == "signs").is_none() {
-            fail("E_CLI", "invalid sparse input");
-        }
-        let acts: Vec<[i16; 5]> = a
-            .chunks(5)
-            .map(|g| std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8)))
-            .collect();
-        let mut y = vec![0; rows];
-        for _ in 0..reps {
-            match mode {
-                "packed1" => simd::evaluate(
-                    mode,
-                    black_box(w),
-                    black_box(&acts),
-                    black_box(&simd::Prepared::planar_only(&acts)),
-                    black_box(&mut y),
-                ),
-                "groups" => unsafe {
-                    group_eval(
-                        black_box(w),
-                        black_box(&prepare_groups(a)),
-                        black_box(&mut y),
-                    )
-                },
-                "signs" => unsafe {
-                    sign_eval(
-                        black_box(w),
-                        black_box(&prepare_signs(a)),
-                        black_box(&mut y),
-                    )
-                },
-                _ => unreachable!(),
-            }
-            black_box(&y);
-        }
-        let mut out = io::stdout().lock();
-        for v in y {
-            if out.write_all(&v.to_le_bytes()).is_err() {
-                fail("E_CLI", "output write failed");
-            }
-        }
-    }
+    let res = if parallel_mode.is_some() {
+        run_parallel_cli(mode, &args, w, a, rows, reps)
+    } else {
+        run_direct_simd_cli(mode, w, a, rows, cols, reps)
+    };
+    res.unwrap_or_else(|e| fail("E_CLI", e));
 }
 
 #[cfg(test)]

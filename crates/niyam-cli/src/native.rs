@@ -388,6 +388,17 @@ mod tests {
         let err = validate_manifest_and_hashes(dir, &bad_model).unwrap_err();
         assert!(err.to_string().contains("E_MANIFEST"), "{err}");
 
+        // CRLF manifest fails closed with E_MANIFEST.
+        let crlf_manifest = valid_manifest.replace('\n', "\r\n");
+        let err = validate_manifest_and_hashes(dir, &crlf_manifest).unwrap_err();
+        assert!(err.to_string().contains("E_MANIFEST"), "{err}");
+
+        // LF->CRLF change to program.nym without updating manifest fails closed with E_BUNDLE.
+        fs::write(dir.join("program.nym"), src.replace('\n', "\r\n")).unwrap();
+        let err = validate_manifest_and_hashes(dir, &valid_manifest).unwrap_err();
+        assert!(err.to_string().contains("E_BUNDLE"), "{err}");
+        fs::write(dir.join("program.nym"), src).unwrap();
+
         // Tampered file without updating manifest fails closed with E_BUNDLE.
         fs::write(dir.join("program.nyir"), "corrupted").unwrap();
         let err = validate_manifest_and_hashes(dir, &valid_manifest).unwrap_err();

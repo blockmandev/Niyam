@@ -2,14 +2,33 @@
 #![forbid(unsafe_code)]
 use super::{parallel, supported, tune};
 use std::{
-    sync::{Arc, mpsc::sync_channel},
-    thread,
+    ops::Range,
+    sync::{
+        Arc,
+        mpsc::{Receiver, SyncSender, sync_channel},
+    },
+    thread::{self, Scope, ScopedJoinHandle},
     time::Instant,
 };
 
+// Maximum number of persistent worker threads permitted for a streaming session.
+// Topic: ternary matvec session
 const MAX_WORKERS: usize = 8;
+// Maximum number of activation vectors permitted in a single streaming session call.
+// Topic: ternary matvec session
 const MAX_TOKENS: usize = 128;
 
+// Holds the bounded request/result channels and reusable buffer for one row-shard worker.
+// Topic: ternary matvec session
+struct StreamPeer {
+    tx: SyncSender<(Arc<parallel::Prepared>, Vec<i32>)>,
+    rx: Receiver<Result<Vec<i32>, &'static str>>,
+    buf: Vec<i32>,
+    rows: Range<usize>,
+}
+
+// Validates matrix dimensions, activation token count/alignment, and worker budget.
+// Topic: ternary matvec session
 fn shape(rows: usize, cols: usize, acts: &[u8], workers: usize) -> Result<(), &'static str> {
     if !(1..=8192).contains(&rows)
         || !(1..=8192).contains(&cols)
@@ -21,6 +40,87 @@ fn shape(rows: usize, cols: usize, acts: &[u8], workers: usize) -> Result<(), &'
         return Err("invalid stream shape or worker budget");
     }
     Ok(())
+}
+
+// Spawns one persistent scoped worker per row shard with capacity-one backpressure channels.
+// Topic: ternary matvec session
+fn spawn_stream_peers<'scope, 'env>(
+    scope: &'scope Scope<'scope, 'env>,
+    w: &'env [u8],
+    shards: Vec<parallel::Shard>,
+) -> Result<(Vec<ScopedJoinHandle<'scope, ()>>, Vec<StreamPeer>), &'static str> {
+    let mut handles = Vec::with_capacity(shards.len());
+    let mut peers = Vec::with_capacity(shards.len());
+    for shard in shards {
+        let ws = &w[shard.bytes];
+        let n = shard.rows.len();
+        let (tx, rx) = sync_channel::<(Arc<parallel::Prepared>, Vec<i32>)>(1);
+        let (done, result) = sync_channel::<Result<Vec<i32>, &'static str>>(1);
+        let h = thread::Builder::new()
+            .stack_size(parallel::STACK)
+            .spawn_scoped(scope, move || {
+                while let Ok((p, mut buffer)) = rx.recv() {
+                    let out = p.eval(ws, &mut buffer).map(|()| buffer);
+                    let failed = out.is_err();
+                    if done.send(out).is_err() || failed {
+                        break;
+                    }
+                }
+            })
+            .map_err(|_| "worker spawn failed")?;
+        handles.push(h);
+        peers.push(StreamPeer {
+            tx,
+            rx: result,
+            buf: vec![0; n],
+            rows: shard.rows,
+        });
+    }
+    Ok((handles, peers))
+}
+
+// Dispatches each activation vector to all shard workers in order and emits completed output rows.
+// Topic: ternary matvec session
+fn dispatch_stream_tokens(
+    mode: &str,
+    cols: usize,
+    acts: &[u8],
+    peers: &mut [StreamPeer],
+    y: &mut [i32],
+    emit: &mut impl FnMut(&[i32]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    for a in acts.chunks_exact(cols) {
+        let p = Arc::new(parallel::Prepared::new(mode, a)?);
+        for peer in peers.iter_mut() {
+            peer.tx
+                .send((Arc::clone(&p), std::mem::take(&mut peer.buf)))
+                .map_err(|_| "worker disconnected")?;
+        }
+        for peer in peers.iter_mut() {
+            peer.buf = peer.rx.recv().map_err(|_| "worker disconnected")??;
+            y[peer.rows.clone()].copy_from_slice(&peer.buf);
+        }
+        emit(y)?;
+    }
+    Ok(())
+}
+
+// Joins all scoped workers and preserves the first execution or worker-panic error.
+// Topic: ternary matvec session
+fn join_stream_workers(
+    handles: Vec<ScopedJoinHandle<'_, ()>>,
+    loop_res: Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let mut join_err = None;
+    for h in handles {
+        if h.join().is_err() && join_err.is_none() {
+            join_err = Some("worker panicked");
+        }
+    }
+    loop_res.and_then(|()| match join_err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    })
 }
 
 // Weight bytes are validated and partitioned once. Each worker owns a
@@ -50,58 +150,16 @@ fn stream(
         return Ok(());
     }
     thread::scope(|scope| {
-        let mut handles = Vec::new();
-        let mut peers = Vec::new();
-        for shard in shards {
-            let ws = &w[shard.bytes];
-            let n = shard.rows.len();
-            let (tx, rx) = sync_channel::<(Arc<parallel::Prepared>, Vec<i32>)>(1);
-            let (done, result) = sync_channel::<Result<Vec<i32>, &'static str>>(1);
-            let h = thread::Builder::new()
-                .stack_size(parallel::STACK)
-                .spawn_scoped(scope, move || {
-                    while let Ok((p, mut buffer)) = rx.recv() {
-                        let out = p.eval(ws, &mut buffer).map(|()| buffer);
-                        let failed = out.is_err();
-                        if done.send(out).is_err() || failed {
-                            break;
-                        }
-                    }
-                })
-                .map_err(|_| "worker spawn failed")?;
-            handles.push(h);
-            peers.push((tx, result, vec![0; n], shard.rows));
-        }
-        let loop_res = (|| {
-            for a in acts.chunks_exact(cols) {
-                let p = Arc::new(parallel::Prepared::new(mode, a)?);
-                for (tx, _, buf, _) in &mut peers {
-                    tx.send((Arc::clone(&p), std::mem::take(buf)))
-                        .map_err(|_| "worker disconnected")?;
-                }
-                for (_, rx, buf, range) in &mut peers {
-                    *buf = rx.recv().map_err(|_| "worker disconnected")??;
-                    y[range.clone()].copy_from_slice(buf);
-                }
-                emit(&y)?;
-            }
-            Ok(())
-        })();
+        let (handles, mut peers) = spawn_stream_peers(scope, w, shards)?;
+        let loop_res = dispatch_stream_tokens(mode, cols, acts, &mut peers, &mut y, &mut emit);
         // Drop senders before joining, including on error (scope cleanup).
         drop(peers);
-        let mut join_err = None;
-        for h in handles {
-            if h.join().is_err() && join_err.is_none() {
-                join_err = Some("worker panicked");
-            }
-        }
-        loop_res.and_then(|()| match join_err {
-            Some(e) => Err(e),
-            None => Ok(()),
-        })
+        join_stream_workers(handles, loop_res)
     })
 }
 
+// Runs the per-token fork/join baseline via `parallel::run` for each activation vector.
+// Topic: ternary matvec session
 fn fixed(
     mode: &str,
     w: &[u8],
@@ -117,6 +175,177 @@ fn fixed(
         parallel::run(mode, w, a, &mut y, workers, 1)?;
         emit(&y)?;
     }
+    Ok(())
+}
+
+// Executes an explicit non-auto CLI session mode (`fixed-<mode>` or persistent `<mode>`).
+// Topic: ternary matvec session
+fn cli_explicit(
+    kind: &str,
+    w: &[u8],
+    rows: usize,
+    cols: usize,
+    acts: &[u8],
+    workers: usize,
+    cap: usize,
+    emit: &mut impl FnMut(&[i32]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let (baseline, mode) = if let Some(m) = kind.strip_prefix("fixed-") {
+        (true, m)
+    } else {
+        (false, kind)
+    };
+    if cap != 0 && w.len() > cap {
+        return Err("weight budget exceeded");
+    }
+    let t = Instant::now();
+    if baseline {
+        fixed(mode, w, rows, cols, acts, workers, emit)?;
+    } else {
+        stream(mode, w, rows, cols, acts, workers, emit)?;
+    }
+    eprintln!(
+        "selected_mode={mode} workers={workers} weight_bytes={} calibration_ns=0 execution_ns={}",
+        w.len(),
+        t.elapsed().as_nanos()
+    );
+    Ok(())
+}
+
+// Encodes sparse group weights once when any candidate auto-tuning plan uses `groups`.
+// Topic: ternary matvec session
+fn prepare_auto_groups(
+    plans: &[tune::Candidate],
+    w: &[u8],
+    stride: usize,
+    group_bytes: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if !plans.iter().any(|c| c.mode == "groups") {
+        return Ok(Vec::new());
+    }
+    let encoded = tune::groups(w, stride);
+    if encoded.len() != group_bytes {
+        return Err("group encoding size mismatch");
+    }
+    Ok(encoded)
+}
+
+// Runs one candidate calibration trial and verifies exact parity against the scalar reference.
+// Topic: ternary matvec session
+fn time_auto_trial(
+    candidate: tune::Candidate,
+    weights: &[u8],
+    rows: usize,
+    cols: usize,
+    sample: &[u8],
+    expected: &[i32],
+) -> Result<u128, &'static str> {
+    let mut offset = 0usize;
+    let start = Instant::now();
+    stream(candidate.mode, weights, rows, cols, sample, candidate.workers, |y| {
+        let end = offset
+            .checked_add(y.len())
+            .ok_or("calibration offset overflow")?;
+        if expected.get(offset..end) != Some(y) {
+            return Err("calibration mismatch");
+        }
+        offset = end;
+        Ok(())
+    })?;
+    if offset != expected.len() {
+        return Err("incomplete calibration");
+    }
+    Ok(start.elapsed().as_nanos())
+}
+
+// Calibrates eligible auto plans over three rotated trials and picks the winning median plan.
+// Topic: ternary matvec session
+fn select_auto_plan(
+    plans: &[tune::Candidate],
+    w: &[u8],
+    compressed: &[u8],
+    rows: usize,
+    cols: usize,
+    sample: &[u8],
+    cap: usize,
+) -> Result<tune::Candidate, &'static str> {
+    let mut expected = Vec::new();
+    stream("scalar", w, rows, cols, sample, 1, |y| {
+        expected.extend_from_slice(y);
+        Ok(())
+    })?;
+    let mut timings = vec![[0u128; 3]; plans.len()];
+    let stride = plans.len().div_ceil(3);
+    for trial in 0..3 {
+        for i in 0..plans.len() {
+            let idx = (i + trial * stride) % plans.len();
+            let c = plans[idx];
+            let weights = if c.mode == "groups" { compressed } else { w };
+            timings[idx][trial] = time_auto_trial(c, weights, rows, cols, sample, &expected)?;
+        }
+    }
+    let scores: Vec<_> = plans
+        .iter()
+        .zip(timings.iter_mut())
+        .map(|(&c, times)| {
+            times.sort_unstable();
+            (c, times[1])
+        })
+        .collect();
+    tune::choose(&scores, cap).ok_or("no eligible candidate")
+}
+
+// Validates pack5 weights, calibrates eligible plans within `cap`, and executes the winner.
+// Topic: ternary matvec session
+fn cli_auto(
+    buf: Vec<u8>,
+    act_len: usize,
+    rows: usize,
+    cols: usize,
+    tokens: usize,
+    workers: usize,
+    cap: usize,
+    emit: &mut impl FnMut(&[i32]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let t = Instant::now();
+    let (acts, w) = buf.split_at(act_len);
+    let stride = cols.div_ceil(5);
+    let expected_w = rows.checked_mul(stride).ok_or("weight size overflow")?;
+    if w.len() != expected_w || w.iter().any(|&x| x >= 243) {
+        return Err("invalid pack5 input");
+    }
+    let group_bytes = tune::group_bytes(w, stride);
+    let plans = tune::candidate_plans(w.len(), group_bytes, workers, cap, supported);
+    if plans.is_empty() {
+        return Err("no supported plan fits budget");
+    }
+    // Only encode once, even when testing many worker counts.
+    let compressed = prepare_auto_groups(&plans, w, stride, group_bytes)?;
+    // Unlike AI7, calibrate on the full working set with changing activations.
+    // Bound the number of candidate sessions and reference tokens.
+    let sample_len = tokens
+        .min(3)
+        .checked_mul(cols)
+        .ok_or("sample size overflow")?;
+    let choice = select_auto_plan(&plans, w, &compressed, rows, cols, &acts[..sample_len], cap)?;
+    let calibration_ns = t.elapsed().as_nanos();
+    let start = Instant::now();
+    if choice.mode == "groups" {
+        let owned_acts = acts.to_vec();
+        drop(buf);
+        stream(choice.mode, &compressed, rows, cols, &owned_acts, choice.workers, emit)?;
+    } else {
+        drop(compressed);
+        stream(choice.mode, w, rows, cols, acts, choice.workers, emit)?;
+    }
+    eprintln!(
+        "selected_mode={} workers={} weight_bytes={} calibration_ns={} execution_ns={}",
+        choice.mode,
+        choice.workers,
+        choice.bytes,
+        calibration_ns,
+        start.elapsed().as_nanos()
+    );
     Ok(())
 }
 
@@ -146,120 +375,9 @@ pub(super) fn cli(
         .min(thread::available_parallelism().map_or(1, |n| n.get()))
         .min(rows);
     if kind != "auto" {
-        let (baseline, mode) = if let Some(m) = kind.strip_prefix("fixed-") {
-            (true, m)
-        } else {
-            (false, kind)
-        };
-        if cap != 0 && w.len() > cap {
-            return Err("weight budget exceeded");
-        }
-        let t = Instant::now();
-        if baseline {
-            fixed(mode, w, rows, cols, acts, workers, &mut emit)?;
-        } else {
-            stream(mode, w, rows, cols, acts, workers, &mut emit)?;
-        }
-        eprintln!(
-            "selected_mode={mode} workers={workers} weight_bytes={} calibration_ns=0 execution_ns={}",
-            w.len(),
-            t.elapsed().as_nanos()
-        );
-        return Ok(());
+        return cli_explicit(kind, w, rows, cols, acts, workers, cap, &mut emit);
     }
-    let t = Instant::now();
-    let stride = cols.div_ceil(5);
-    let expected_w = rows.checked_mul(stride).ok_or("weight size overflow")?;
-    if w.len() != expected_w || w.iter().any(|&x| x >= 243) {
-        return Err("invalid pack5 input");
-    }
-    let group_bytes = tune::group_bytes(w, stride);
-    let plans = tune::candidate_plans(w.len(), group_bytes, workers, cap, supported);
-    if plans.is_empty() {
-        return Err("no supported plan fits budget");
-    }
-    // Only encode once, even when testing many worker counts.
-    let compressed = if plans.iter().any(|c| c.mode == "groups") {
-        let encoded = tune::groups(w, stride);
-        if encoded.len() != group_bytes {
-            return Err("group encoding size mismatch");
-        }
-        encoded
-    } else {
-        Vec::new()
-    };
-    // Unlike AI7, calibrate on the full working set with changing activations.
-    // Bound the number of candidate sessions and reference tokens.
-    let sample_len = tokens
-        .min(3)
-        .checked_mul(cols)
-        .ok_or("sample size overflow")?;
-    let sample = &acts[..sample_len];
-    let mut expected = Vec::new();
-    stream("scalar", w, rows, cols, sample, 1, |y| {
-        expected.extend_from_slice(y);
-        Ok(())
-    })?;
-    let mut timings = vec![[0u128; 3]; plans.len()];
-    for trial in 0..3 {
-        for i in 0..plans.len() {
-            let idx = (i + trial * plans.len().div_ceil(3)) % plans.len();
-            let c = plans[idx];
-            let weights = if c.mode == "groups" { &compressed } else { w };
-            let mut offset = 0usize;
-            let start = Instant::now();
-            stream(c.mode, weights, rows, cols, sample, c.workers, |y| {
-                let end = offset
-                    .checked_add(y.len())
-                    .ok_or("calibration offset overflow")?;
-                if expected.get(offset..end) != Some(y) {
-                    return Err("calibration mismatch");
-                }
-                offset = end;
-                Ok(())
-            })?;
-            if offset != expected.len() {
-                return Err("incomplete calibration");
-            }
-            timings[idx][trial] = start.elapsed().as_nanos();
-        }
-    }
-    let scores: Vec<_> = plans
-        .iter()
-        .zip(timings.iter_mut())
-        .map(|(&c, times)| {
-            times.sort_unstable();
-            (c, times[1])
-        })
-        .collect();
-    let choice = tune::choose(&scores, cap).ok_or("no eligible candidate")?;
-    let calibration_ns = t.elapsed().as_nanos();
-    let start = Instant::now();
-    if choice.mode == "groups" {
-        let owned_acts = acts.to_vec();
-        drop(buf);
-        stream(
-            choice.mode,
-            &compressed,
-            rows,
-            cols,
-            &owned_acts,
-            choice.workers,
-            &mut emit,
-        )?;
-    } else {
-        drop(compressed);
-        stream(choice.mode, w, rows, cols, acts, choice.workers, &mut emit)?;
-    }
-    eprintln!(
-        "selected_mode={} workers={} weight_bytes={} calibration_ns={} execution_ns={}",
-        choice.mode,
-        choice.workers,
-        choice.bytes,
-        calibration_ns,
-        start.elapsed().as_nanos()
-    );
-    Ok(())
+    cli_auto(buf, act_len, rows, cols, tokens, workers, cap, &mut emit)
 }
 
 #[cfg(test)]
@@ -308,6 +426,79 @@ mod tests {
         Ok(out)
     }
 
+    // Builds deterministic activations, encoded weight layouts, and oracle outputs for one shape.
+    // Topic: tests
+    fn build_session_fixture(
+        rows: usize,
+        cols: usize,
+        tokens: usize,
+    ) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<i32>) {
+        let acts: Vec<u8> = (0..cols * tokens)
+            .map(|i| {
+                let t = i / cols;
+                match t {
+                    0 => [0x80u8, 0x7f, 0xff, 0x00, 0x01][i % 5],
+                    1 => 0x80,
+                    2 => 0x7f,
+                    _ => ((i * 17 + t * 29) % 256) as u8,
+                }
+            })
+            .collect();
+        let mut packed = Vec::new();
+        let mut groups = Vec::new();
+        let mut signs = Vec::new();
+        let weights: Vec<Vec<u8>> = (0..rows)
+            .map(|r| {
+                (0..cols)
+                    .map(|c| match r {
+                        0 => 1,           // all zeros
+                        1 => 0,           // all -1
+                        2 => 2,           // all +1
+                        3 if c < 64 => 1, // leading zero tile
+                        _ => ((r + c) % 3) as u8,
+                    })
+                    .collect()
+            })
+            .collect();
+        for row in &weights {
+            let p = pack5(row);
+            encode_groups(&p, &mut groups);
+            encode_signs(row, &mut signs);
+            packed.extend(p);
+        }
+        let expected = unpacked_matvec_checked(&weights, cols, &acts).unwrap();
+        (acts, packed, groups, signs, expected)
+    }
+
+    // Verifies both `stream` and `fixed` outputs match `expected` for one mode across worker counts.
+    // Topic: tests
+    fn assert_mode_matches_oracle(
+        mode: &str,
+        w: &[u8],
+        rows: usize,
+        cols: usize,
+        acts: &[u8],
+        expected: &[i32],
+    ) {
+        for n in [1, 2, 3, 4, 7, 8] {
+            let mut streamed = Vec::new();
+            stream(mode, w, rows, cols, acts, n, |y| {
+                streamed.extend_from_slice(y);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(streamed, expected, "stream {mode} {n} {cols}");
+
+            let mut fixed_out = Vec::new();
+            fixed(mode, w, rows, cols, acts, n, |y| {
+                fixed_out.extend_from_slice(y);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(fixed_out, expected, "fixed {mode} {n} {cols}");
+        }
+    }
+
     // Verifies persistent `stream` and per-token `fixed` modes against the independent
     // unpacked checked oracle across boundary shapes, edge patterns, and worker counts.
     // Topic: tests
@@ -316,40 +507,7 @@ mod tests {
         for cols in [1usize, 5, 6, 63, 64, 65, 127, 128, 129, 319, 320, 321, 8192] {
             let rows = if cols == 8192 { 9 } else { 7 };
             let tokens = if cols == 8192 { 3 } else { 5 };
-            let acts: Vec<u8> = (0..cols * tokens)
-                .map(|i| {
-                    let t = i / cols;
-                    match t {
-                        0 => [0x80u8, 0x7f, 0xff, 0x00, 0x01][i % 5],
-                        1 => 0x80,
-                        2 => 0x7f,
-                        _ => ((i * 17 + t * 29) % 256) as u8,
-                    }
-                })
-                .collect();
-            let mut packed = Vec::new();
-            let mut groups = Vec::new();
-            let mut signs = Vec::new();
-            let weights: Vec<Vec<u8>> = (0..rows)
-                .map(|r| {
-                    (0..cols)
-                        .map(|c| match r {
-                            0 => 1,                  // all zeros
-                            1 => 0,                  // all -1
-                            2 => 2,                  // all +1
-                            3 if c < 64 => 1,        // leading zero tile
-                            _ => ((r + c) % 3) as u8,
-                        })
-                        .collect()
-                })
-                .collect();
-            for row in &weights {
-                let p = pack5(row);
-                encode_groups(&p, &mut groups);
-                encode_signs(row, &mut signs);
-                packed.extend(p);
-            }
-            let expected = unpacked_matvec_checked(&weights, cols, &acts).unwrap();
+            let (acts, packed, groups, signs, expected) = build_session_fixture(rows, cols, tokens);
             for mode in [
                 "scalar", "avx2", "vnni", "vbmi", "packed1", "packed2", "packed4", "groups",
                 "signs",
@@ -362,23 +520,7 @@ mod tests {
                     "signs" => &signs,
                     _ => &packed,
                 };
-                for n in [1, 2, 3, 4, 7, 8] {
-                    let mut streamed = Vec::new();
-                    stream(mode, w, rows, cols, &acts, n, |y| {
-                        streamed.extend_from_slice(y);
-                        Ok(())
-                    })
-                    .unwrap();
-                    assert_eq!(streamed, expected, "stream {mode} {n} {cols}");
-
-                    let mut fixed_out = Vec::new();
-                    fixed(mode, w, rows, cols, &acts, n, |y| {
-                        fixed_out.extend_from_slice(y);
-                        Ok(())
-                    })
-                    .unwrap();
-                    assert_eq!(fixed_out, expected, "fixed {mode} {n} {cols}");
-                }
+                assert_mode_matches_oracle(mode, w, rows, cols, &acts, &expected);
             }
         }
     }

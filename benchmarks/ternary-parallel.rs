@@ -6,17 +6,27 @@ use super::{group_eval, prepare_groups, prepare_signs, sign_eval, simd};
 use super::{supported, validate_prefix};
 use std::{hint::black_box, ops::Range, thread};
 
+// Upper bound on parallel worker threads for deterministic row partitioning.
+// Topic: ternary matvec execution
 const MAX_WORKERS: usize = 64;
+// Per-worker stack size in bytes for scoped shard execution threads.
+// Topic: ternary matvec execution
 pub(super) const STACK: usize = 256 * 1024;
+// Disjoint row interval and corresponding encoded byte slice assigned to one worker.
+// Topic: ternary matvec execution
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Shard {
     pub(super) rows: Range<usize>,
     pub(super) bytes: Range<usize>,
 }
+// Computes the deterministic floor-divided row boundary for worker index `i`.
+// Topic: ternary matvec execution
 fn boundary(rows: usize, workers: usize, i: usize) -> usize {
     rows * i / workers
 }
 
+// Validates matrix shape, encoding, and weight buffer layout, returning disjoint worker shards.
+// Topic: ternary matvec execution
 pub(super) fn plan(
     mode: &str,
     w: &[u8],
@@ -68,6 +78,8 @@ pub(super) fn plan(
     Ok(shards)
 }
 
+// Reports whether `mode` uses dense 5-trit packed bytes rather than sparse row encoding.
+// Topic: ternary matvec execution
 fn dense_mode(mode: &str) -> bool {
     matches!(
         mode,
