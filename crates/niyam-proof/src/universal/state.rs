@@ -946,3 +946,145 @@ impl ProofState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::universal::VarSlot;
+
+    /// Build a `ProofState` containing one `U64` slot `x` in `[0, 100]`.
+    ///
+    /// Topic: tests
+    fn state_with_slot() -> (ProofState, SymNum) {
+        let bounds = Bounds {
+            lo: BigNat::zero(),
+            hi: BigNat::from_u64(100),
+            lo_proof: "hlo".into(),
+            hi_proof: "hhi".into(),
+        };
+        let x = SymNum {
+            term: "x".into(),
+            bounds: bounds.clone(),
+            eval: "hx".into(),
+            shape: NumShape::Slot(0),
+        };
+        let st = ProofState {
+            venv_name: "venv0".into(),
+            env: Vec::new(),
+            param_senv: Vec::new(),
+            slots: vec![VarSlot {
+                term: "x".into(),
+                bounds,
+            }],
+            rel_facts: Vec::new(),
+            eq_aliases: Vec::new(),
+            bool_facts: Vec::new(),
+            next_id: 0,
+            splits_remaining: 4,
+        };
+        (st, x)
+    }
+
+    /// Construct a constant `SymNum` with singleton interval `[v, v]`.
+    ///
+    /// Topic: tests
+    fn sym_const(v: u64) -> SymNum {
+        let bn = BigNat::from_u64(v);
+        SymNum {
+            term: v.to_string(),
+            bounds: Bounds {
+                lo: bn.clone(),
+                hi: bn.clone(),
+                lo_proof: format!("Nat.le_refl {v}"),
+                hi_proof: format!("Nat.le_refl {v}"),
+            },
+            eval: String::new(),
+            shape: NumShape::Const(bn),
+        }
+    }
+
+    /// Verify slot tightening, shifted-upper-bound learning, and `prove_le`,
+    /// `prove_lt`, `prove_eq`, `prove_ne`, and `prove_pos`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn tightening_learning_and_relation_provers() {
+        let (mut st, x) = state_with_slot();
+        assert_eq!(st.fresh("h"), "h0");
+        assert_eq!(st.fresh("h"), "h1");
+        let mut out = String::new();
+        let x_plus_1 = SymNum {
+            term: "(x + 1)".into(),
+            bounds: Bounds {
+                lo: BigNat::from_u64(1),
+                hi: BigNat::from_u64(101),
+                lo_proof: "p1".into(),
+                hi_proof: "p2".into(),
+            },
+            eval: String::new(),
+            shape: NumShape::AddConst {
+                base_slot: Some(0),
+                base_term: "x".into(),
+                offset: BigNat::from_u64(1),
+                eq_proof: None,
+            },
+        };
+        let pred = PredShape::NumCmp {
+            op: Op::Lt,
+            lhs: Box::new(x_plus_1),
+            rhs: Box::new(sym_const(10)),
+        };
+        st.learn_pred(&pred, true, "h_eq", "  ", &mut out);
+        assert_eq!(st.refresh_num(&x).bounds.hi, BigNat::from_u64(8));
+        assert!(out.contains("nat_add_sub_cancel"));
+
+        st.tighten_lo(0, BigNat::from_u64(8), "hlo8".into());
+        assert!(st.prove_pos(&x).is_some());
+        assert!(st.prove_eq(&x, &sym_const(8)).is_some());
+        assert!(st.prove_le(&x, &sym_const(10)).is_some());
+        assert!(st.prove_lt(&x, &sym_const(9)).is_some());
+        assert!(st.prove_ne(&x, &sym_const(0)).is_some());
+        assert!(st.contradiction_proof().is_none());
+    }
+
+    /// Verify slot, Boolean, and relational contradiction detection returns
+    /// explicit Lean `False` proof terms.
+    ///
+    /// Topic: tests
+    #[test]
+    fn contradiction_detectors_report_slot_bool_and_rel_conflicts() {
+        let (mut st, x) = state_with_slot();
+        st.tighten_lo(0, BigNat::from_u64(10), "hlo10".into());
+        st.tighten_hi(0, BigNat::from_u64(5), "hhi5".into());
+        assert!(
+            st.contradiction_proof()
+                .unwrap()
+                .contains("Nat.not_le_of_gt")
+        );
+
+        let (mut bst, _) = state_with_slot();
+        let mut out = String::new();
+        bst.learn_pred(&PredShape::BoolTerm("p".into()), true, "ht", "  ", &mut out);
+        bst.learn_pred(
+            &PredShape::BoolTerm("p".into()),
+            false,
+            "hf",
+            "  ",
+            &mut out,
+        );
+        assert!(
+            bst.contradiction_proof()
+                .unwrap()
+                .contains("Bool.noConfusion")
+        );
+
+        let (mut rst, _) = state_with_slot();
+        rst.rel_facts.push(RelFact {
+            lhs: x.term.clone(),
+            op: Op::Ne,
+            rhs: x.term,
+            proof: "hne".into(),
+        });
+        assert!(rst.contradiction_proof().unwrap().contains("rfl"));
+    }
+}

@@ -178,12 +178,11 @@ pub(crate) fn lower_dag(program: &niyam_core::CheckedProgram) -> Result<Code, Di
 const RUNTIME_MODEL: &str = include_str!("../../../proofs/Runtime.lean");
 const RUNTIME_REPORT: &str = "'NiyamGenerated.runtime_ok' does not depend on any axioms";
 
-/// Returns the precise lowered code and its separately checked canonical LF
-/// certificate. The source's reached contract checks have already been proved;
-/// the runtime executes pure bodies, not the mathematical contracts.
+/// Lower a checked closed program to stack `Code` and assemble its canonical
+/// LF Lean runtime certificate text without spawning Lean.
 ///
 /// Topic: runtime certificate generation
-pub fn check_runtime(proof: &CheckedProof) -> Result<(Code, String), Diagnostic> {
+pub fn prepare_runtime(proof: &CheckedProof) -> Result<(Code, String), Diagnostic> {
     let program = niyam_core::check(niyam_syntax::parse(proof.source())?, true)?;
     let main = program
         .functions()
@@ -200,6 +199,16 @@ pub fn check_runtime(proof: &CheckedProof) -> Result<(Code, String), Diagnostic>
         proof.text(),
         code.lean()
     ));
+    Ok((code, text))
+}
+
+/// Returns the precise lowered code and its separately checked canonical LF
+/// certificate. The source's reached contract checks have already been proved;
+/// the runtime executes pure bodies, not the mathematical contracts.
+///
+/// Topic: runtime certificate generation
+pub fn check_runtime(proof: &CheckedProof) -> Result<(Code, String), Diagnostic> {
+    let (code, text) = prepare_runtime(proof)?;
     let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
     check_reports(&text, &lean, &[AXIOM_REPORT, RUNTIME_REPORT])?;
     Ok((code, text))
@@ -208,6 +217,26 @@ pub fn check_runtime(proof: &CheckedProof) -> Result<(Code, String), Diagnostic>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Verify `prepare_runtime` lowers closed programs and emits `runtime_ok`
+    /// certificate text without spawning Lean.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prepare_runtime_emits_certificate_without_spawning_lean() {
+        let (text, value) = super::super::prepare("fn main() -> U64 { 20 + 22 }").unwrap();
+        let proof = CheckedProof {
+            source: "fn main() -> U64 { 20 + 22 }".into(),
+            text,
+            ir_artifact: String::new(),
+            ir_hash: String::new(),
+            value,
+        };
+        let (code, rt_text) = prepare_runtime(&proof).unwrap();
+        assert!(matches!(code, Code::Seq(_, _)));
+        assert!(rt_text.contains("theorem runtime_ok"));
+        assert!(rt_text.contains("NiyamRuntime.run runtimeCode [] = .ok [witness]"));
+    }
     #[test]
     #[ignore = "requires pinned Lean"]
     fn runtime_certificate_and_tamper() {

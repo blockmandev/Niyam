@@ -844,3 +844,158 @@ fn finish_helper_goal(
         )),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::universal::VarSlot;
+
+    /// Build a `ProofState` with one bounded `U64` parameter slot `a0` in `[0, 10]`.
+    ///
+    /// Topic: tests
+    fn bounded_param_state() -> ProofState {
+        let bounds = Bounds {
+            lo: BigNat::zero(),
+            hi: BigNat::from_u64(10),
+            lo_proof: "Nat.zero_le a0.val".into(),
+            hi_proof: "hhi".into(),
+        };
+        let param = SymVal::Num(SymNum {
+            term: "a0.val".into(),
+            bounds: bounds.clone(),
+            eval: "spec_num_var senv0 0 a0.val rfl".into(),
+            shape: NumShape::Slot(0),
+        });
+        ProofState {
+            venv_name: "venv0".into(),
+            env: vec![param.clone()],
+            param_senv: vec![param],
+            slots: vec![VarSlot {
+                term: "a0.val".into(),
+                bounds,
+            }],
+            rel_facts: Vec::new(),
+            eq_aliases: Vec::new(),
+            bool_facts: Vec::new(),
+            next_id: 0,
+            splits_remaining: 4,
+        }
+    }
+
+    /// Construct a contract expression node with zero span and inferred type.
+    ///
+    /// Topic: tests
+    fn sp_expr(kind: IrSpecExprKind) -> IrSpecExpr {
+        let ty = match &kind {
+            IrSpecExprKind::Nat(_) | IrSpecExprKind::Var(_) => Type::U64,
+            IrSpecExprKind::Binary(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem, _, _) => {
+                Type::U64
+            }
+            _ => Type::Bool,
+        };
+        IrSpecExpr {
+            kind,
+            ty,
+            span: Span { start: 0, end: 0 },
+        }
+    }
+
+    /// Verify `eval_spec_expr` handles unbounded naturals, short-circuit logic,
+    /// static conditionals, and rejects out-of-bounds variable indices.
+    ///
+    /// Topic: tests
+    #[test]
+    fn eval_spec_expr_handles_unbounded_nats_and_guards() {
+        let st = bounded_param_state();
+        let big = sp_expr(IrSpecExprKind::Nat("18446744073709551616".into()));
+        let val = eval_spec_expr(&big, "senv0", &st.param_senv, &st).unwrap();
+        assert!(matches!(val, SymVal::Num(n) if n.term == "18446744073709551616"));
+
+        let oob = sp_expr(IrSpecExprKind::Var(3));
+        assert_eq!(
+            eval_spec_expr(&oob, "senv0", &st.param_senv, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_SCOPE"
+        );
+
+        let sc_or = sp_expr(IrSpecExprKind::Binary(
+            Op::Or,
+            Box::new(sp_expr(IrSpecExprKind::Bool(true))),
+            Box::new(sp_expr(IrSpecExprKind::Binary(
+                Op::Eq,
+                Box::new(sp_expr(IrSpecExprKind::Binary(
+                    Op::Div,
+                    Box::new(sp_expr(IrSpecExprKind::Nat("1".into()))),
+                    Box::new(sp_expr(IrSpecExprKind::Nat("0".into()))),
+                ))),
+                Box::new(sp_expr(IrSpecExprKind::Nat("1".into()))),
+            ))),
+        ));
+        let res = eval_spec_expr(&sc_or, "senv0", &st.param_senv, &st).unwrap();
+        assert!(matches!(res, SymVal::Bool(b) if b.term == "true"));
+    }
+
+    /// Verify `prove_spec_true` and `emit_pre_defined` accept valid relational,
+    /// Boolean, and guarded preconditions while rejecting `false`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prove_spec_true_and_emit_pre_defined() {
+        let mut st = bounded_param_state();
+        assert!(
+            prove_spec_true(
+                &sp_expr(IrSpecExprKind::Bool(true)),
+                "senv0",
+                &st.param_senv,
+                &st
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            prove_spec_true(
+                &sp_expr(IrSpecExprKind::Bool(false)),
+                "senv0",
+                &st.param_senv,
+                &st
+            )
+            .unwrap_err()
+            .code,
+            "E_UNIVERSAL_RANGE"
+        );
+        let le = sp_expr(IrSpecExprKind::Binary(
+            Op::Le,
+            Box::new(sp_expr(IrSpecExprKind::Var(0))),
+            Box::new(sp_expr(IrSpecExprKind::Nat("10".into()))),
+        ));
+        let (ev, tr) = prove_spec_true(&le, "senv0", &st.param_senv, &st).unwrap();
+        assert!(ev.starts_with("spec_le"));
+        assert!(tr.starts_with("decide_eq_true"));
+
+        let guarded = sp_expr(IrSpecExprKind::Binary(
+            Op::And,
+            Box::new(sp_expr(IrSpecExprKind::Binary(
+                Op::Ne,
+                Box::new(sp_expr(IrSpecExprKind::Var(0))),
+                Box::new(sp_expr(IrSpecExprKind::Nat("0".into()))),
+            ))),
+            Box::new(sp_expr(IrSpecExprKind::Binary(
+                Op::Le,
+                Box::new(sp_expr(IrSpecExprKind::Binary(
+                    Op::Div,
+                    Box::new(sp_expr(IrSpecExprKind::Nat("10".into()))),
+                    Box::new(sp_expr(IrSpecExprKind::Var(0))),
+                ))),
+                Box::new(sp_expr(IrSpecExprKind::Nat("10".into()))),
+            ))),
+        ));
+        let mut out = String::new();
+        assert!(
+            emit_pre_defined(&guarded, &mut st, "  ", &mut out)
+                .unwrap()
+                .is_none()
+        );
+        assert!(out.contains("have pre_defined"));
+    }
+}

@@ -430,6 +430,58 @@ fn prove_let(
     )
 }
 
+/// Build a symbolic constant proof term for a `U64` literal; called by `prove_expr`.
+///
+/// Topic: modular universal proof generation
+fn prove_u64_const(n: u64, venv_name: &str) -> SymVal {
+    let bn = BigNat::from_u64(n);
+    SymVal::Num(SymNum {
+        term: n.to_string(),
+        bounds: Bounds {
+            lo: bn.clone(),
+            hi: bn.clone(),
+            lo_proof: format!("Nat.le_refl {n}"),
+            hi_proof: format!("Nat.le_refl {n}"),
+        },
+        eval: format!("num_const {venv_name} {n} (by decide)"),
+        shape: NumShape::Const(bn),
+    })
+}
+
+/// Prove a modular call expression by evaluating its arguments left-to-right
+/// and invoking `emit_modular_call`; called by `prove_expr`.
+///
+/// Topic: modular universal proof generation
+fn prove_call(
+    callee: usize,
+    args: &[IrExpr],
+    span: Span,
+    helpers: &[Option<VerifiedHelper<'_>>],
+    state: ProofState,
+    emit: (&str, &mut String),
+    cont: &ExprCont<'_>,
+) -> Result<(), Diagnostic> {
+    let helper = helpers
+        .get(callee)
+        .and_then(|h| h.as_ref())
+        .ok_or_else(|| {
+            scope(
+                span,
+                "modular call must target an earlier universally verified helper",
+            )
+        })?;
+    let call_ctx = CallArgsCtx { args, helpers };
+    prove_call_args(
+        &call_ctx,
+        0,
+        Vec::new(),
+        state,
+        emit.0,
+        emit.1,
+        &|mut st, av, ind, buf| emit_modular_call(helper, av, span, &mut st, ind, buf, cont),
+    )
+}
+
 /// Continuation-passing symbolic proof builder over an executable `IrExpr`.
 /// Splits path-sensitively on `If`, short-circuit `And`/`Or`, steps through `Let`,
 /// and applies `guard_modular_num`/`guard_modular_bool` on modular `Call` sites.
@@ -445,18 +497,7 @@ pub(super) fn prove_expr(
 ) -> Result<(), Diagnostic> {
     match &expr.kind {
         IrExprKind::U64(n) => {
-            let bn = BigNat::from_u64(*n);
-            let val = SymVal::Num(SymNum {
-                term: n.to_string(),
-                bounds: Bounds {
-                    lo: bn.clone(),
-                    hi: bn.clone(),
-                    lo_proof: format!("Nat.le_refl {n}"),
-                    hi_proof: format!("Nat.le_refl {n}"),
-                },
-                eval: format!("num_const {} {n} (by decide)", state.venv_name),
-                shape: NumShape::Const(bn),
-            });
+            let val = prove_u64_const(*n, &state.venv_name);
             cont(state, val, indent, out)
         }
         IrExprKind::Bool(b) => {
@@ -518,29 +559,15 @@ pub(super) fn prove_expr(
         IrExprKind::Let { value, body } => {
             prove_let(value, body, helpers, state, indent, out, cont)
         }
-        IrExprKind::Call { callee, args } => {
-            let helper = helpers
-                .get(*callee)
-                .and_then(|h| h.as_ref())
-                .ok_or_else(|| {
-                    scope(
-                        expr.span,
-                        "modular call must target an earlier universally verified helper",
-                    )
-                })?;
-            let call_ctx = CallArgsCtx { args, helpers };
-            prove_call_args(
-                &call_ctx,
-                0,
-                Vec::new(),
-                state,
-                indent,
-                out,
-                &|mut st, av, ind, buf| {
-                    emit_modular_call(helper, av, expr.span, &mut st, ind, buf, cont)
-                },
-            )
-        }
+        IrExprKind::Call { callee, args } => prove_call(
+            *callee,
+            args,
+            expr.span,
+            helpers,
+            state,
+            (indent, out),
+            cont,
+        ),
     }
 }
 
@@ -808,4 +835,184 @@ fn emit_modular_call(
         (indent, out),
     );
     cont(state.clone(), final_res, indent, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Build a minimal empty `ProofState` for executable proof-builder tests.
+    ///
+    /// Topic: tests
+    fn empty_state() -> ProofState {
+        ProofState {
+            venv_name: "venv0".into(),
+            env: Vec::new(),
+            param_senv: Vec::new(),
+            slots: Vec::new(),
+            rel_facts: Vec::new(),
+            eq_aliases: Vec::new(),
+            bool_facts: Vec::new(),
+            next_id: 0,
+            splits_remaining: 4,
+        }
+    }
+
+    /// Construct a constant `SymNum` for testing binary evaluators.
+    ///
+    /// Topic: tests
+    fn sym_num(v: u64) -> SymVal {
+        let bn = BigNat::from_u64(v);
+        SymVal::Num(SymNum {
+            term: v.to_string(),
+            bounds: Bounds {
+                lo: bn.clone(),
+                hi: bn.clone(),
+                lo_proof: format!("Nat.le_refl {v}"),
+                hi_proof: format!("Nat.le_refl {v}"),
+            },
+            eval: format!("hnum_{v}"),
+            shape: NumShape::Const(bn),
+        })
+    }
+
+    /// Construct a symbolic `SymBool` for testing equality and branch wrappers.
+    ///
+    /// Topic: tests
+    fn sym_bool(term: &str) -> SymBool {
+        SymBool {
+            term: term.into(),
+            eval: format!("hbool_{term}"),
+            known: None,
+            pred: PredShape::BoolTerm(term.into()),
+        }
+    }
+
+    /// Verify `prove_var`, `eval_exec_binary_vals`, and `wrap_if_branch_val`
+    /// emit expected proof terms and reject out-of-bounds or mismatched types.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prove_var_binary_and_if_wrapper() {
+        let sp = Span { start: 0, end: 0 };
+        let mut st = empty_state();
+        st.env.push(sym_num(5));
+        st.env.push(SymVal::Bool(sym_bool("flag")));
+        assert!(matches!(prove_var(0, sp, &st).unwrap(), SymVal::Num(_)));
+        assert!(matches!(prove_var(1, sp, &st).unwrap(), SymVal::Bool(_)));
+        assert_eq!(
+            prove_var(2, sp, &st).err().unwrap().code,
+            "E_UNIVERSAL_SCOPE"
+        );
+
+        let ord = eval_exec_binary_vals(Op::Lt, sym_num(2), sym_num(3), sp, &st).unwrap();
+        assert!(matches!(ord, SymVal::Bool(b) if b.eval.starts_with("bool_lt")));
+        let beq = eval_exec_binary_vals(
+            Op::Eq,
+            SymVal::Bool(sym_bool("p")),
+            SymVal::Bool(sym_bool("q")),
+            sp,
+            &st,
+        )
+        .unwrap();
+        assert!(matches!(beq, SymVal::Bool(b) if b.eval.starts_with("bool_eq_bool")));
+        assert_eq!(
+            eval_exec_binary_vals(Op::Eq, sym_num(1), SymVal::Bool(sym_bool("p")), sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_SCOPE"
+        );
+        assert_eq!(
+            eval_exec_binary_vals(Op::And, sym_num(1), sym_num(2), sp, &st)
+                .err()
+                .unwrap()
+                .code,
+            "E_UNIVERSAL_SCOPE"
+        );
+
+        let wrapped = wrap_if_branch_val(&sym_bool("c"), sym_num(7), true, "hc");
+        assert!(matches!(wrapped, SymVal::Num(n) if n.eval.starts_with("num_choose_true")));
+        let wrapped_b =
+            wrap_if_branch_val(&sym_bool("c"), SymVal::Bool(sym_bool("r")), false, "hc");
+        assert!(matches!(wrapped_b, SymVal::Bool(b) if b.eval.starts_with("bool_choose_false")));
+    }
+
+    /// Verify `prove_expr` handles short-circuit `false && (1 / 0 == 0)`, `let`
+    /// bindings, and rejects calls targeting unverified helpers.
+    ///
+    /// Topic: tests
+    #[test]
+    fn prove_expr_short_circuits_and_rejects_unverified_call() {
+        let sp = Span { start: 0, end: 0 };
+        let sc = IrExpr {
+            kind: IrExprKind::Binary(
+                Op::And,
+                Box::new(IrExpr {
+                    kind: IrExprKind::Bool(false),
+                    ty: Type::Bool,
+                    span: sp,
+                }),
+                Box::new(IrExpr {
+                    kind: IrExprKind::Binary(
+                        Op::Eq,
+                        Box::new(IrExpr {
+                            kind: IrExprKind::Binary(
+                                Op::Div,
+                                Box::new(IrExpr {
+                                    kind: IrExprKind::U64(1),
+                                    ty: Type::U64,
+                                    span: sp,
+                                }),
+                                Box::new(IrExpr {
+                                    kind: IrExprKind::U64(0),
+                                    ty: Type::U64,
+                                    span: sp,
+                                }),
+                            ),
+                            ty: Type::U64,
+                            span: sp,
+                        }),
+                        Box::new(IrExpr {
+                            kind: IrExprKind::U64(0),
+                            ty: Type::U64,
+                            span: sp,
+                        }),
+                    ),
+                    ty: Type::Bool,
+                    span: sp,
+                }),
+            ),
+            ty: Type::Bool,
+            span: sp,
+        };
+        let seen = RefCell::new(None);
+        let mut out = String::new();
+        prove_expr(&sc, &[], empty_state(), "  ", &mut out, &|_, val, _, _| {
+            *seen.borrow_mut() = Some(matches!(val, SymVal::Bool(b) if b.term == "false"));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*seen.borrow(), Some(true));
+
+        let bad_call = IrExpr {
+            kind: IrExprKind::Call {
+                callee: 0,
+                args: Vec::new(),
+            },
+            ty: Type::U64,
+            span: sp,
+        };
+        let err = prove_expr(
+            &bad_call,
+            &[],
+            empty_state(),
+            "  ",
+            &mut out,
+            &|_, _, _, _| Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "E_UNIVERSAL_SCOPE");
+    }
 }

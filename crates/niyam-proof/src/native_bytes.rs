@@ -1,7 +1,7 @@
 //! Concrete validation of executable bytes against an independent Lean decoder.
 //! The calculation region is modeled, not ELF loading or the output adapter.
 use super::{
-    AXIOM_REPORT, CheckedProof, check_reports, env, err, normalize_lf, runtime::check_runtime,
+    AXIOM_REPORT, CheckedProof, check_reports, env, err, normalize_lf, runtime::prepare_runtime,
 };
 use niyam_syntax::Diagnostic;
 
@@ -26,7 +26,7 @@ pub fn check_native_bytes(
     if bytes.len() > 512 || stop <= 176 || stop >= fault {
         return Err(err("E_NATIVE_SCOPE", "invalid bounded calculation region"));
     }
-    let (_, runtime) = check_runtime(proof)?;
+    let (_, runtime) = prepare_runtime(proof)?;
     let list = bytes
         .iter()
         .map(u8::to_string)
@@ -74,4 +74,47 @@ end NiyamGenerated
         ],
     )?;
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a `CheckedProof` fixture without invoking Lean so boundary checks
+    /// and runtime certificate reuse can be exercised directly.
+    ///
+    /// Topic: tests
+    fn fixture_proof(source: &str) -> CheckedProof {
+        let (text, value) = crate::prepare(source).unwrap();
+        CheckedProof {
+            source: source.to_owned(),
+            text,
+            ir_artifact: String::new(),
+            ir_hash: String::new(),
+            value,
+        }
+    }
+
+    /// Verify `check_native_bytes` enforces fault-stub, size, and calculation
+    /// boundary checks and fails closed on unverified bytes without panicking.
+    ///
+    /// Topic: tests
+    #[test]
+    fn check_native_bytes_enforces_bounds_and_fails_closed() {
+        let proof = fixture_proof("fn main() -> U64 { 20 + 22 }");
+        for (bytes, stop) in [
+            (vec![0u8; 11], 5),
+            (vec![0u8; 513], 200),
+            (vec![0u8; 220], 176),
+            (vec![0u8; 220], 208),
+        ] {
+            let err = check_native_bytes(&proof, &bytes, stop).unwrap_err();
+            assert_eq!(err.code, "E_NATIVE_SCOPE");
+        }
+        let (_, runtime_text) = prepare_runtime(&proof).unwrap();
+        assert!(runtime_text.contains("theorem runtime_ok"));
+        assert!(runtime_text.contains("def runtimeCode"));
+        let err = check_native_bytes(&proof, &vec![0u8; 220], 190).unwrap_err();
+        assert_ne!(err.code, "E_NATIVE_SCOPE");
+    }
 }

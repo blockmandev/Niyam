@@ -1037,56 +1037,99 @@ fn portable_m8_8_loop_and_single_elf_instruction_parity() {
     }
 }
 
-/// Replay the ACTUAL emitted M8.8 multi-mapping branch and loop x86-64 ELFs
-/// through pinned Lean 4.19.0 (`proofs/Memory.lean`, `proofs/HeapMachine.lean`,
-/// `proofs/NativeIO.lean`, and `binary_size`), and verify bit-level tamper
-/// rejection in both core bytes and IO1 adapter bytes.
+/// Build an M8.8 proof and compact ELF image, asserting the 512-byte IO1 bound.
+///
+/// Topic: tests
+fn build_m8_8_checked_image(
+    label: &str,
+    src: &str,
+) -> (niyam_proof::CheckedHeap, Vec<u8>, std::ops::Range<usize>) {
+    let proof =
+        niyam_proof::check_heap(src).unwrap_or_else(|e| panic!("{label} check_heap failed: {e}"));
+    let (image, core) =
+        heap_image(&proof).unwrap_or_else(|e| panic!("{label} heap_image failed: {e}"));
+    assert!(
+        image.len() <= 512,
+        "{label} ELF length {} exceeds 512",
+        image.len()
+    );
+    (proof, image, core)
+}
+
+/// Replay positive heap/IO/size certificates and three IO1 bit-flip tamper cases
+/// sequentially against pinned Lean with zero nested threads.
+///
+/// Topic: tests
+fn assert_m8_8_positive_and_io_tamper(label: &str, src: &str) {
+    let (proof, image, core) = build_m8_8_checked_image(label, src);
+    let heap_cert = proof
+        .certify(&image[core])
+        .unwrap_or_else(|e| panic!("{label} certify failed: {e}"));
+    assert!(heap_cert.contains("exact_heap_decode"));
+    let io_cert = niyam_proof::check_compact_io(&image)
+        .unwrap_or_else(|e| panic!("{label} check_compact_io failed: {e}"));
+    assert!(io_cert.contains("exact_io_decode"));
+    let size_cert = niyam_proof::check_binary_size(&image, 512)
+        .unwrap_or_else(|e| panic!("{label} check_binary_size failed: {e}"));
+    assert!(size_cert.contains("program_ok"));
+    for pos in [16usize, 180, image.len() - 10] {
+        let mut bad_elf = image.clone();
+        bad_elf[pos] ^= 1;
+        assert!(
+            niyam_proof::check_compact_io(&bad_elf).is_err(),
+            "{label}: mutated IO1 byte at {pos} must fail closed"
+        );
+    }
+}
+
+/// Replay four core bit-flip tamper cases sequentially against pinned Lean.
+///
+/// Topic: tests
+fn assert_m8_8_core_tamper(label: &str, src: &str) {
+    let (proof, image, core) = build_m8_8_checked_image(label, src);
+    let core_bytes = &image[core];
+    for offset in [0usize, 5, core_bytes.len() / 2, core_bytes.len() - 5] {
+        let mut bad_core = core_bytes.to_vec();
+        bad_core[offset] ^= 1;
+        assert!(
+            proof.certify(&bad_core).is_err(),
+            "{label}: mutated core byte at {offset} must fail closed"
+        );
+    }
+}
+
+/// Certify the emitted M8.8 multi-branch ELF positive, size, and IO1 tamper gates.
 ///
 /// Topic: tests
 #[test]
 #[ignore = "requires pinned Lean"]
-fn m8_8_emitted_elves_certify_against_lean_heap_and_io() {
-    for (label, src) in [
-        ("multi-branch", MULTI_BRANCH_SRC),
-        ("multi-loop", MULTI_LOOP_SRC),
-    ] {
-        let proof = niyam_proof::check_heap(src)
-            .unwrap_or_else(|e| panic!("{label} check_heap failed: {e}"));
-        let (image, core) =
-            heap_image(&proof).unwrap_or_else(|e| panic!("{label} heap_image failed: {e}"));
-        assert!(
-            image.len() <= 512,
-            "{label} ELF length {} exceeds 512",
-            image.len()
-        );
-        let core_bytes = &image[core.clone()];
-        let heap_cert = proof
-            .certify(core_bytes)
-            .unwrap_or_else(|e| panic!("{label} certify failed: {e}"));
-        assert!(heap_cert.contains("exact_heap_decode"));
-        let io_cert = niyam_proof::check_compact_io(&image)
-            .unwrap_or_else(|e| panic!("{label} check_compact_io failed: {e}"));
-        assert!(io_cert.contains("exact_io_decode"));
-        let size_cert = niyam_proof::check_binary_size(&image, 512)
-            .unwrap_or_else(|e| panic!("{label} check_binary_size failed: {e}"));
-        assert!(size_cert.contains("program_ok"));
+fn m8_8_branch_elf_positive_and_io_tamper() {
+    assert_m8_8_positive_and_io_tamper("multi-branch", MULTI_BRANCH_SRC);
+}
 
-        for offset in [0usize, 5, core_bytes.len() / 2, core_bytes.len() - 5] {
-            let mut bad_core = core_bytes.to_vec();
-            bad_core[offset] ^= 1;
-            assert!(
-                proof.certify(&bad_core).is_err(),
-                "{label}: mutated core byte at {offset} must fail closed"
-            );
-        }
+/// Verify the emitted M8.8 multi-branch ELF rejects all four core bit flips.
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn m8_8_branch_elf_core_tamper() {
+    assert_m8_8_core_tamper("multi-branch", MULTI_BRANCH_SRC);
+}
 
-        for pos in [16usize, 180, image.len() - 10] {
-            let mut bad_elf = image.clone();
-            bad_elf[pos] ^= 1;
-            assert!(
-                niyam_proof::check_compact_io(&bad_elf).is_err(),
-                "{label}: mutated IO1 byte at {pos} must fail closed"
-            );
-        }
-    }
+/// Certify the emitted M8.8 multi-loop ELF positive, size, and IO1 tamper gates.
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn m8_8_loop_elf_positive_and_io_tamper() {
+    assert_m8_8_positive_and_io_tamper("multi-loop", MULTI_LOOP_SRC);
+}
+
+/// Verify the emitted M8.8 multi-loop ELF rejects all four core bit flips.
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn m8_8_loop_elf_core_tamper() {
+    assert_m8_8_core_tamper("multi-loop", MULTI_LOOP_SRC);
 }

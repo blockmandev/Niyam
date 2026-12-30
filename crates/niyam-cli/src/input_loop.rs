@@ -482,3 +482,116 @@ fn verify_files(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Verify every `Profile` emits a unique manifest header and staging prefix.
+    ///
+    /// Topic: tests
+    #[test]
+    fn profile_metadata_headers_and_prefixes_are_unique() {
+        let profiles = [
+            Profile::Bounded,
+            Profile::Custom,
+            Profile::Pair,
+            Profile::While,
+            Profile::WhileMachine,
+            Profile::StackMachine,
+            Profile::FrameMachine,
+            Profile::HeapMachine,
+            Profile::NativeStream,
+        ];
+        let mut headers = BTreeSet::new();
+        let mut prefixes = BTreeSet::new();
+        for p in profiles {
+            let (header, verification, backend) = p.manifest_fields();
+            assert!(!verification.is_empty() && !backend.is_empty());
+            assert!(headers.insert(header), "duplicate header {header}");
+            assert!(prefixes.insert(p.stage_prefix()), "duplicate prefix");
+        }
+    }
+
+    /// Verify `stage_executable` writes exact bytes and `manifest` records
+    /// matching SHA-256 digests and metadata for all five bundle files.
+    ///
+    /// Topic: tests
+    #[test]
+    fn stage_executable_and_manifest_record_exact_digests() {
+        let scratch = Scratch::create(&std::env::temp_dir(), "niyam-il-unit").unwrap();
+        let dir = scratch.path();
+        let image = b"\x7fELF-test-image";
+        stage_executable(dir, image).unwrap();
+        assert_eq!(tiny::bytes(&dir.join("program")).unwrap(), image);
+        for name in ["program.nym", "loop.lean", "io.lean", "size.lean"] {
+            fs::write(dir.join(name), format!("content-{name}\n")).unwrap();
+        }
+        let text = manifest(dir, image.len(), 512, Profile::HeapMachine).unwrap();
+        assert!(text.starts_with("niyam-heap-machine-v2\n"));
+        assert!(text.contains(&format!("bytes={}\n", image.len())));
+        assert!(text.contains("budget=512\n"));
+        for name in [
+            "program.nym",
+            "loop.lean",
+            "io.lean",
+            "size.lean",
+            "program",
+        ] {
+            let expected = format!("{name}={}\n", digest(&dir.join(name)).unwrap());
+            assert!(text.contains(&expected), "missing {expected}");
+        }
+    }
+
+    /// Verify `verify_decoded_machine` fails closed on mismatched executable
+    /// bytes, invalid core ranges, and rejected core certification.
+    ///
+    /// Topic: tests
+    #[test]
+    fn verify_decoded_machine_rejects_bytes_range_and_cert_errors() {
+        let scratch = Scratch::create(&std::env::temp_dir(), "niyam-il-verify").unwrap();
+        let dir = scratch.path();
+        let image = vec![1u8, 2, 3, 4, 5, 6];
+        stage_executable(dir, &image).unwrap();
+        let spec = MachineCheckSpec {
+            budget: 512,
+            profile: Profile::HeapMachine,
+            bytes_err: "E_NATIVE_BYTES: mismatch",
+            core_err: "E_HEAP_CORE: bad range",
+        };
+        let err_bytes = verify_decoded_machine(
+            dir,
+            vec![9u8, 2, 3, 4, 5, 6],
+            1..4,
+            MachineCheckSpec { ..spec },
+            |_| Ok(String::new()),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(err_bytes, "E_NATIVE_BYTES: mismatch");
+        let err_range = verify_decoded_machine(
+            dir,
+            image.clone(),
+            2..99,
+            MachineCheckSpec { ..spec },
+            |_| Ok(String::new()),
+        )
+        .unwrap_err()
+        .to_string();
+        assert_eq!(err_range, "E_HEAP_CORE: bad range");
+        let mut observed = Vec::new();
+        let err_cert = verify_decoded_machine(dir, image, 1..4, spec, |slice| {
+            observed.extend_from_slice(slice);
+            Err(niyam_syntax::Diagnostic::new(
+                "E_PROOF_REJECTED",
+                niyam_syntax::Span { start: 0, end: 0 },
+                "synthetic reject",
+            ))
+        })
+        .unwrap_err()
+        .to_string();
+        assert_eq!(observed, vec![2, 3, 4]);
+        assert!(err_cert.contains("E_PROOF_REJECTED"));
+    }
+}

@@ -476,3 +476,80 @@ pub(super) fn generate(
         &body_lines,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verify helper metadata mappers (`lean_ty`, `spec_num_rel`, `exec_num_rel`),
+    /// constants, and diagnostic constructors.
+    ///
+    /// Topic: tests
+    #[test]
+    fn metadata_mappers_and_constants_match_contract() {
+        assert_eq!(lean_ty(Type::U64), "Ty.num");
+        assert_eq!(lean_ty(Type::Bool), "Ty.boolean");
+        assert_eq!(spec_num_rel(Op::Le), Some(("≤", "spec_le")));
+        assert_eq!(exec_num_rel(Op::Ne), Some(("≠", "bool_ne_num")));
+        assert!(spec_num_rel(Op::Add).is_none());
+        assert!(exec_num_rel(Op::And).is_none());
+        assert_eq!(u64_max(), BigNat::from_u64(u64::MAX));
+        assert_eq!(big_one(), BigNat::from_u64(1));
+        let sp = Span { start: 1, end: 2 };
+        assert_eq!(scope(sp, "s").code, "E_UNIVERSAL_SCOPE");
+        assert_eq!(range(sp, "r").code, "E_UNIVERSAL_RANGE");
+    }
+
+    /// Verify `init_helper_state` builds matching binders, tracked slots, and
+    /// initial de Bruijn environment for mixed `U64`/`Bool` parameters.
+    ///
+    /// Topic: tests
+    #[test]
+    fn init_helper_state_builds_mixed_parameter_binders() {
+        let (st, hb) = init_helper_state(&[Type::U64, Type::Bool]);
+        assert_eq!(st.env.len(), 2);
+        assert_eq!(st.param_senv.len(), 2);
+        assert_eq!(st.slots.len(), 1);
+        assert_eq!(hb.binders, vec!["(a0 : Fin limit)", "(a1 : Bool)"]);
+        assert_eq!(hb.types, vec!["Ty.num", "Ty.boolean"]);
+        assert_eq!(hb.intros, vec!["a0", "a1"]);
+    }
+
+    /// Verify `generate` emits valid theorem blocks for `U64` and `Bool` helpers
+    /// and rejects contradictory preconditions with `E_UNIVERSAL_RANGE`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn generate_emits_helper_theorems_and_rejects_contradictions() {
+        let src = "fn add1(x: U64) -> U64 requires x < 10 ensures result == x + 1 { x + 1 }
+                   fn flip(p: Bool) -> Bool ensures result == !p { !p }
+                   fn main() -> U64 { add1(1) }";
+        let checked = niyam_core::check(niyam_syntax::parse(src).unwrap(), true).unwrap();
+        let ir = checked.ir();
+        let names = vec![
+            (
+                "helper0_pre".into(),
+                "helper0_body".into(),
+                "helper0_post".into(),
+            ),
+            (
+                "helper1_pre".into(),
+                "helper1_body".into(),
+                "helper1_post".into(),
+            ),
+            ("pre".into(), "body".into(), "post".into()),
+        ];
+        let h0 = generate(&ir.functions[0], 0, ir, &names, &[None, None, None]).unwrap();
+        assert!(h0.contains("theorem helper0_ok : helper0_spec"));
+        assert!(h0.contains("def helper0_post"));
+        let h1 = generate(&ir.functions[1], 1, ir, &names, &[None, None, None]).unwrap();
+        assert!(h1.contains("theorem helper1_ok : helper1_spec"));
+        assert!(h1.contains("∃ r : Bool"));
+
+        let bad_src = "fn bad(x: U64) -> U64 requires false { x } fn main() -> U64 { 0 }";
+        let bad_checked = niyam_core::check(niyam_syntax::parse(bad_src).unwrap(), true).unwrap();
+        let bad_ir = bad_checked.ir();
+        let bad_err = generate(&bad_ir.functions[0], 0, bad_ir, &names[..1], &[None]).unwrap_err();
+        assert_eq!(bad_err.code, "E_UNIVERSAL_RANGE");
+    }
+}
