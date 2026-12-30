@@ -1,9 +1,9 @@
 // AI6 specialized fork/join DAG: prepare -> disjoint row shards -> join.
 // The scheduler and partitioning use safe Rust only. Existing AI5 kernel
 // intrinsics retain their separately documented trust boundary.
-use super::{
-    group_eval, prepare_groups, prepare_signs, sign_eval, simd, supported, validate_prefix,
-};
+#[cfg(target_arch = "x86_64")]
+use super::{group_eval, prepare_groups, prepare_signs, sign_eval, simd};
+use super::{supported, validate_prefix};
 use std::{hint::black_box, ops::Range, thread};
 
 const MAX_WORKERS: usize = 64;
@@ -75,16 +75,24 @@ fn dense_mode(mode: &str) -> bool {
     )
 }
 
+// Holds activation layouts prepared once per token and shared across row shards.
+// Topic: ternary matvec execution
 pub(super) enum Prepared {
     Dense {
+        #[cfg(target_arch = "x86_64")]
         mode: String,
         acts: Vec<[i16; 5]>,
+        #[cfg(target_arch = "x86_64")]
         packed: Option<simd::Prepared>,
     },
+    #[cfg(target_arch = "x86_64")]
     Groups(Vec<([[i8; 64]; 5], i32)>),
+    #[cfg(target_arch = "x86_64")]
     Signs(Vec<[u8; 64]>),
 }
 impl Prepared {
+    // Validates target feature support and prepares activations once for the chosen mode.
+    // Topic: ternary matvec execution
     pub(super) fn new(mode: &str, a: &[u8]) -> Result<Self, &'static str> {
         if mode != "scalar" && !supported(mode) {
             return Err("CPU feature unavailable");
@@ -97,6 +105,7 @@ impl Prepared {
                         std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8))
                     })
                     .collect();
+                #[cfg(target_arch = "x86_64")]
                 let packed = (mode != "scalar").then(|| {
                     if matches!(mode, "avx2" | "vnni") {
                         simd::Prepared::new(&acts)
@@ -105,56 +114,83 @@ impl Prepared {
                     }
                 });
                 Self::Dense {
+                    #[cfg(target_arch = "x86_64")]
                     mode: mode.to_owned(),
                     acts,
+                    #[cfg(target_arch = "x86_64")]
                     packed,
                 }
             }
+            #[cfg(target_arch = "x86_64")]
             "groups" => Self::Groups(prepare_groups(a)),
+            #[cfg(target_arch = "x86_64")]
             "signs" => Self::Signs(prepare_signs(a)),
             _ => return Err("invalid encoding"),
         })
     }
-    pub(super) fn eval(&self, w: &[u8], out: &mut [i32]) {
+    // Evaluates one disjoint row shard; scalar mode uses checked i32 arithmetic and fails closed on overflow.
+    // Topic: ternary matvec execution
+    pub(super) fn eval(&self, w: &[u8], out: &mut [i32]) -> Result<(), &'static str> {
         match self {
+            #[cfg(target_arch = "x86_64")]
             Self::Dense {
                 mode,
                 acts,
                 packed: Some(p),
-            } => simd::evaluate(mode, w, acts, p, out),
-            Self::Dense {
-                acts, packed: None, ..
             } => {
+                simd::evaluate(mode, w, acts, p, out);
+                Ok(())
+            }
+            Self::Dense { acts, .. } => {
                 // Safe portable fallback, used by tests even without SIMD.
-                for (row, y) in w.chunks_exact(acts.len()).zip(out) {
-                    *y = row
-                        .iter()
-                        .zip(acts)
-                        .map(|(&b, a)| {
-                            let mut q = b;
-                            let mut sum = 0i32;
-                            for &x in a {
-                                sum += (i32::from(q % 3) - 1) * i32::from(x);
-                                q /= 3;
-                            }
-                            sum
-                        })
-                        .sum();
+                if acts.is_empty() || w.len() != out.len().checked_mul(acts.len()).ok_or("weight size overflow")? {
+                    return Err("invalid dense shard");
                 }
+                for (row, y) in w.chunks_exact(acts.len()).zip(out) {
+                    let mut row_sum = 0i32;
+                    for (&b, a) in row.iter().zip(acts) {
+                        if b >= 243 {
+                            return Err("invalid dense code");
+                        }
+                        let mut q = b;
+                        for &x in a {
+                            let term = (i32::from(q % 3) - 1)
+                                .checked_mul(i32::from(x))
+                                .ok_or("arithmetic overflow")?;
+                            row_sum = row_sum.checked_add(term).ok_or("arithmetic overflow")?;
+                            q /= 3;
+                        }
+                    }
+                    *y = row_sum;
+                }
+                Ok(())
             }
             // SAFETY: plan validated complete encoded rows; Prepared::new
             // checked feature support. Each worker receives exactly its rows.
-            Self::Groups(t) => unsafe { group_eval(w, t, out) },
-            Self::Signs(t) => unsafe { sign_eval(w, t, out) },
+            #[cfg(target_arch = "x86_64")]
+            Self::Groups(t) => {
+                unsafe { group_eval(w, t, out) };
+                Ok(())
+            }
+            #[cfg(target_arch = "x86_64")]
+            Self::Signs(t) => {
+                unsafe { sign_eval(w, t, out) };
+                Ok(())
+            }
         }
     }
 }
-fn repeat(p: &Prepared, w: &[u8], out: &mut [i32], reps: usize) {
+// Runs the prepared evaluator `reps` times, propagating any checked-arithmetic or shape error.
+// Topic: ternary matvec execution
+fn repeat(p: &Prepared, w: &[u8], out: &mut [i32], reps: usize) -> Result<(), &'static str> {
     for _ in 0..reps {
-        p.eval(black_box(w), black_box(out));
+        p.eval(black_box(w), black_box(out))?;
         black_box(&*out);
     }
+    Ok(())
 }
+// Partitions rows deterministically and evaluates one activation vector across scoped worker threads.
+// Topic: ternary matvec execution
 pub(super) fn run(
     mode: &str,
     w: &[u8],
@@ -171,8 +207,7 @@ pub(super) fn run(
     // and no per-worker copy of the prepared activation.
     let p = Prepared::new(mode, a)?;
     if shards.len() == 1 {
-        repeat(&p, w, out, reps);
-        return Ok(());
+        return repeat(&p, w, out, reps);
     }
     thread::scope(|s| {
         let mut rest = out;
@@ -192,10 +227,26 @@ pub(super) fn run(
             handles.push(h);
         }
         debug_assert!(rest.is_empty());
+        let mut first_err = None;
         for h in handles {
-            h.join().map_err(|_| "worker panicked")?;
+            match h.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+                Err(_) => {
+                    if first_err.is_none() {
+                        first_err = Some("worker panicked");
+                    }
+                }
+            }
         }
-        Ok(())
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     })
 }
 
