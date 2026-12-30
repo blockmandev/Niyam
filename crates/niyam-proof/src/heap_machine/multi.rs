@@ -1624,15 +1624,24 @@ mod tests {
                 "E_HEAP_INVALID_ID",
             ),
             (
-                BRANCH_SRC.replace("        let fb = free(b2);\n        va + vb\n    };", "        va + vb\n    };"),
+                BRANCH_SRC.replace(
+                    "            let fb = free(b2);\n            va + vb\n        };",
+                    "            va + vb\n        };",
+                ),
                 "E_HEAP_BRANCH_CLEANUP",
             ),
             (
-                BRANCH_SRC.replace("        let va = read_word(ba, 0);", "        let bad = write_word(ba, 0, n + 1);\n        let va = read_word(ba, 0);"),
+                BRANCH_SRC.replace(
+                    "            let va = read_word(ba, 0);",
+                    "            let bad = write_word(ba, 0, n + 1);\n            let va = read_word(ba, 0);",
+                ),
                 "E_HEAP_BORROW",
             ),
             (
-                BRANCH_SRC.replace("        let a2 = write_word(a1, 0, n + 5);", "        let a2 = move(a1);"),
+                BRANCH_SRC.replace(
+                    "            let a2 = write_word(a1, 0, n + 5);",
+                    "            let a2 = move(a1);",
+                ),
                 "E_HEAP_UNINIT",
             ),
             (
@@ -1640,7 +1649,7 @@ mod tests {
                 "E_HEAP_LOOP_CLEANUP",
             ),
             (
-                LOOP_SRC.replace("    let fb = free(b2);\n", ""),
+                LOOP_SRC.replace("        let fb = free(b2);\n", ""),
                 "E_HEAP_LEAK",
             ),
             (
