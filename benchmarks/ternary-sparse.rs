@@ -4,21 +4,25 @@
 mod parallel;
 #[path = "ternary-session.rs"]
 mod session;
+#[cfg(target_arch = "x86_64")]
 #[allow(dead_code)]
 #[path = "pack5-simd.rs"]
 mod simd;
 #[path = "ternary-tune.rs"]
 mod tune;
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::*;
+#[cfg(target_arch = "x86_64")]
+use std::hint::black_box;
 use std::{
-    arch::x86_64::*,
     env, fs,
-    hint::black_box,
     io::{self, Read, Write},
     path::Path,
 };
 
 const POW: [u8; 5] = [1, 3, 9, 27, 81];
 const ZERO: u8 = 121;
+#[cfg(target_arch = "x86_64")]
 const fn table() -> [[u8; 64]; 2] {
     let mut t = [[0; 64]; 2];
     let mut b = 0;
@@ -34,6 +38,7 @@ const fn table() -> [[u8; 64]; 2] {
     }
     t
 }
+#[cfg(target_arch = "x86_64")]
 static PACKED: [[u8; 64]; 2] = table();
 
 fn next(s: &mut u64) -> u32 {
@@ -159,12 +164,14 @@ fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> O
     }
     Some(data)
 }
+#[cfg(any(target_arch = "x86_64", test))]
 fn validate(data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
     validate_prefix(data, rows, units, signs)?
         .is_empty()
         .then_some(())
 }
 
+#[cfg(target_arch = "x86_64")]
 fn prepare_groups(a: &[u8]) -> Vec<([[i8; 64]; 5], i32)> {
     let groups = a.len().div_ceil(5);
     (0..groups)
@@ -178,6 +185,7 @@ fn prepare_groups(a: &[u8]) -> Vec<([[i8; 64]; 5], i32)> {
         })
         .collect()
 }
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bw,avx512vnni,avx512vbmi,avx512vbmi2")]
 unsafe fn group_eval(mut weights: &[u8], tiles: &[([[i8; 64]; 5], i32)], y: &mut [i32]) {
     // Validated masks/payload; expand-load accesses exactly popcount(mask)
@@ -230,11 +238,13 @@ unsafe fn group_eval(mut weights: &[u8], tiles: &[([[i8; 64]; 5], i32)], y: &mut
     }
 }
 
+#[cfg(target_arch = "x86_64")]
 fn prepare_signs(a: &[u8]) -> Vec<[u8; 64]> {
     a.chunks(64)
         .map(|g| std::array::from_fn(|i| g.get(i).copied().unwrap_or(0)))
         .collect()
 }
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bw,avx512vnni,bmi2")]
 unsafe fn sign_eval(mut weights: &[u8], tiles: &[[u8; 64]], y: &mut [i32]) {
     // Popcount determines length; PDEP maps sign bits to nonzero locations.
@@ -264,6 +274,9 @@ unsafe fn sign_eval(mut weights: &[u8], tiles: &[[u8; 64]], y: &mut [i32]) {
         debug_assert!(weights.is_empty());
     }
 }
+// Reports runtime SIMD kernel availability on x86_64; always false on other targets.
+// Topic: ternary matvec execution
+#[cfg(target_arch = "x86_64")]
 fn supported(mode: &str) -> bool {
     match mode {
         "groups" => simd::supported("packed1") && is_x86_feature_detected!("avx512vbmi2"),
@@ -272,173 +285,276 @@ fn supported(mode: &str) -> bool {
         _ => false,
     }
 }
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    let parallel_mode = args[1].strip_prefix("parallel-");
-    let mode = parallel_mode.unwrap_or(&args[1]);
-    if mode == "supported" {
-        std::process::exit(if supported(&args[2]) { 0 } else { 1 })
-    }
-    let rows: usize = args[2].parse().unwrap();
-    let cols: usize = args[3].parse().unwrap();
-    assert!((1..=8192).contains(&rows) && (128..=8192).contains(&cols) && cols % 128 == 0);
-    if mode == "make" {
-        make(
-            rows,
-            cols,
-            args[4].parse().unwrap(),
-            args[5] == "cluster",
-            Path::new(&args[6]),
-        );
-        return;
-    }
-    if let Some(kind) = mode.strip_prefix("stream-") {
-        let tokens: usize = args[4].parse().unwrap();
-        assert!((1..=128).contains(&tokens));
-        let workers = if args[5] == "auto" {
-            8
-        } else {
-            args[5].parse().unwrap()
-        };
-        let cap = args.get(6).map_or(0, |s| s.parse().unwrap());
-        let max =
-            tokens * cols + rows * (cols.div_ceil(64) * 16 + cols.div_ceil(5).div_ceil(64) * 72);
-        let mut buf = Vec::new();
-        io::stdin()
-            .lock()
-            .take((max + 1) as u64)
-            .read_to_end(&mut buf)
-            .unwrap();
-        if buf.len() < tokens * cols || buf.len() > max {
-            eprintln!("E_STREAM: invalid input length");
-            std::process::exit(1);
-        }
-        let mut out = io::BufWriter::new(io::stdout().lock());
-        session::cli(kind, buf, rows, cols, tokens, workers, cap, |ys| {
-            for &v in ys {
-                out.write_all(&v.to_le_bytes())
-                    .map_err(|_| "output write failed")?;
-            }
-            Ok(())
-        })
-        .unwrap_or_else(|e| {
-            eprintln!("E_STREAM: {e}");
-            std::process::exit(1)
-        });
-        out.flush().unwrap();
-        if let Ok(status) = fs::read_to_string("/proc/self/status") {
-            if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
-                if let Some(kib) = line.split_whitespace().nth(1) {
-                    eprintln!("peak_rss_kib={kib}");
-                }
-            }
-        }
-        return;
-    }
-    assert!(
-        mode == "tune"
-            || (parallel_mode.is_some() && (mode == "scalar" || supported(mode)))
-            || (matches!(mode, "packed1" | "groups" | "signs") && supported(mode))
-    );
-    let reps: usize = args[4].parse().unwrap();
-    assert!((1..=128).contains(&reps));
-    // All encodings fit <= 2 bits per actual weight plus conservative tile/header overhead.
-    let max = cols + rows * (cols.div_ceil(64) * 16 + cols.div_ceil(5).div_ceil(64) * 72);
+#[cfg(not(target_arch = "x86_64"))]
+fn supported(_mode: &str) -> bool {
+    false
+}
+// Parses a required CLI argument as `usize` without panicking on missing or malformed input.
+// Topic: ternary matvec cli
+fn parse_usize_arg(args: &[String], index: usize, name: &'static str) -> Result<usize, &'static str> {
+    args.get(index)
+        .ok_or(name)?
+        .parse::<usize>()
+        .map_err(|_| name)
+}
+// Computes the conservative upper bound on stdin bytes for `stream-*` using checked arithmetic.
+// Topic: ternary matvec cli
+fn stream_max_bytes(rows: usize, cols: usize, tokens: usize) -> Option<usize> {
+    let act_bytes = tokens.checked_mul(cols)?;
+    let sign_row = cols.div_ceil(64).checked_mul(16)?;
+    let group_row = cols.div_ceil(5).div_ceil(64).checked_mul(72)?;
+    let row_max = sign_row.checked_add(group_row)?;
+    let weight_bytes = rows.checked_mul(row_max)?;
+    act_bytes.checked_add(weight_bytes)
+}
+// Reads stdin bounded by `max_bytes + 1` and fails closed if outside `[min_bytes, max_bytes]`.
+// Topic: ternary matvec cli
+fn read_bounded_stdin(min_bytes: usize, max_bytes: usize) -> Result<Vec<u8>, &'static str> {
+    let limit = max_bytes.checked_add(1).ok_or("input limit overflow")?;
     let mut buf = Vec::new();
     io::stdin()
         .lock()
-        .take((max + 1) as u64)
+        .take(limit as u64)
         .read_to_end(&mut buf)
-        .unwrap();
-    assert!(buf.len() >= cols && buf.len() <= max);
-    if mode == "tune" {
-        let workers = if args[5] == "auto" {
-            8
-        } else {
-            args[5].parse().unwrap()
+        .map_err(|_| "stdin read failed")?;
+    if buf.len() < min_bytes || buf.len() > max_bytes {
+        return Err("invalid input length");
+    }
+    Ok(buf)
+}
+// Emits Linux peak RSS from `/proc/self/status` when available; no-op on other OSes.
+// Topic: ternary matvec cli
+fn report_peak_rss() {
+    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+        if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
+            if let Some(kib) = line.split_whitespace().nth(1) {
+                eprintln!("peak_rss_kib={kib}");
+            }
+        }
+    }
+}
+// Validates `stream-*` CLI arguments, reads bounded stdin, and dispatches `session::cli`.
+// Accepts any `rows` and `cols` in `1..=8192` so boundary non-128 shapes run end-to-end.
+// Topic: ternary matvec cli
+fn run_stream_cli(kind: &str, args: &[String]) -> Result<(), &'static str> {
+    if !(6..=7).contains(&args.len()) {
+        return Err("usage: stream-<mode> <rows> <cols> <tokens> <workers|auto> [cap]");
+    }
+    let rows = parse_usize_arg(args, 2, "invalid rows")?;
+    let cols = parse_usize_arg(args, 3, "invalid cols")?;
+    let tokens = parse_usize_arg(args, 4, "invalid tokens")?;
+    if !(1..=8192).contains(&rows) || !(1..=8192).contains(&cols) || !(1..=128).contains(&tokens) {
+        return Err("invalid stream shape");
+    }
+    let workers = if args[5] == "auto" {
+        8
+    } else {
+        parse_usize_arg(args, 5, "invalid workers")?
+    };
+    let cap = if args.len() == 7 {
+        parse_usize_arg(args, 6, "invalid cap")?
+    } else {
+        0
+    };
+    let min_bytes = tokens.checked_mul(cols).ok_or("input size overflow")?;
+    let max_bytes = stream_max_bytes(rows, cols, tokens).ok_or("input limit overflow")?;
+    let buf = read_bounded_stdin(min_bytes, max_bytes)?;
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    session::cli(kind, buf, rows, cols, tokens, workers, cap, |ys| {
+        for &v in ys {
+            out.write_all(&v.to_le_bytes())
+                .map_err(|_| "output write failed")?;
+        }
+        Ok(())
+    })?;
+    out.flush().map_err(|_| "output flush failed")?;
+    report_peak_rss();
+    Ok(())
+}
+// Fails closed with an error line on stderr and exit code 1.
+// Topic: ternary matvec cli
+fn fail(prefix: &str, msg: &str) -> ! {
+    eprintln!("{prefix}: {msg}");
+    std::process::exit(1)
+}
+// Entry point dispatching `supported`, `make`, `stream-*`, `tune`, `parallel-*`, and direct SIMD modes.
+// Topic: ternary matvec cli
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let raw_mode = match args.get(1) {
+        Some(m) => m.as_str(),
+        None => fail("E_CLI", "missing mode argument"),
+    };
+    let parallel_mode = raw_mode.strip_prefix("parallel-");
+    let mode = parallel_mode.unwrap_or(raw_mode);
+    if mode == "supported" {
+        let query = match args.get(2) {
+            Some(q) if args.len() == 3 => q.as_str(),
+            _ => fail("E_CLI", "usage: supported <mode>"),
         };
-        let cap = args.get(6).map_or(0, |s| s.parse().unwrap());
+        std::process::exit(if supported(query) { 0 } else { 1 })
+    }
+    if let Some(kind) = mode.strip_prefix("stream-") {
+        if let Err(e) = run_stream_cli(kind, &args) {
+            fail("E_STREAM", e);
+        }
+        return;
+    }
+    let rows = match parse_usize_arg(&args, 2, "invalid rows") {
+        Ok(v) => v,
+        Err(e) => fail("E_CLI", e),
+    };
+    let cols = match parse_usize_arg(&args, 3, "invalid cols") {
+        Ok(v) => v,
+        Err(e) => fail("E_CLI", e),
+    };
+    let flexible_cols = mode == "tune" || parallel_mode.is_some();
+    let valid_cols = if flexible_cols {
+        (1..=8192).contains(&cols)
+    } else {
+        (128..=8192).contains(&cols) && cols % 128 == 0
+    };
+    if !(1..=8192).contains(&rows) || !valid_cols {
+        fail("E_CLI", "invalid rows or cols");
+    }
+    if mode == "make" {
+        if args.len() != 7 {
+            fail("E_CLI", "usage: make <rows> <cols> <zero_pct> <random|cluster> <dir>");
+        }
+        let zero: u32 = match args[4].parse() {
+            Ok(v) if v <= 100 => v,
+            _ => fail("E_CLI", "invalid zero percentage"),
+        };
+        make(rows, cols, zero, args[5] == "cluster", Path::new(&args[6]));
+        return;
+    }
+    if !(mode == "tune"
+        || (parallel_mode.is_some() && (mode == "scalar" || supported(mode)))
+        || (matches!(mode, "packed1" | "groups" | "signs") && supported(mode)))
+    {
+        fail("E_CLI", "unsupported mode");
+    }
+    let reps = match parse_usize_arg(&args, 4, "invalid reps") {
+        Ok(v) if (1..=128).contains(&v) => v,
+        _ => fail("E_CLI", "invalid reps"),
+    };
+    // All encodings fit <= 2 bits per actual weight plus conservative tile/header overhead.
+    let max = match stream_max_bytes(rows, cols, 1) {
+        Some(v) => v,
+        None => fail("E_CLI", "input limit overflow"),
+    };
+    let buf = match read_bounded_stdin(cols, max) {
+        Ok(b) => b,
+        Err(e) => fail("E_CLI", e),
+    };
+    if mode == "tune" {
+        let workers = match args.get(5) {
+            Some(s) if s == "auto" => 8,
+            Some(_) => match parse_usize_arg(&args, 5, "invalid workers") {
+                Ok(v) => v,
+                Err(e) => fail("E_TUNE", e),
+            },
+            None => fail("E_TUNE", "missing workers"),
+        };
+        let cap = if args.len() >= 7 {
+            match parse_usize_arg(&args, 6, "invalid cap") {
+                Ok(v) => v,
+                Err(e) => fail("E_TUNE", e),
+            }
+        } else {
+            0
+        };
         let result = tune::run(buf, rows, cols, reps, workers, cap).unwrap_or_else(|e| {
-            eprintln!("E_TUNE: {e}");
-            std::process::exit(1)
+            fail("E_TUNE", e);
         });
         let mut out = io::stdout().lock();
         for v in result {
-            out.write_all(&v.to_le_bytes()).unwrap();
+            if out.write_all(&v.to_le_bytes()).is_err() {
+                fail("E_TUNE", "output write failed");
+            }
         }
         return;
     }
     let (a, w) = buf.split_at(cols);
     if parallel_mode.is_some() {
-        let workers = if args[5] == "auto" {
-            std::thread::available_parallelism()
+        let workers = match args.get(5) {
+            Some(s) if s == "auto" => std::thread::available_parallelism()
                 .map_or(1, |n| n.get())
-                .min(64)
-        } else {
-            args[5].parse().unwrap()
+                .min(64),
+            Some(_) => match parse_usize_arg(&args, 5, "invalid workers") {
+                Ok(v) => v,
+                Err(e) => fail("E_CLI", e),
+            },
+            None => fail("E_CLI", "missing workers"),
         };
         let mut y = vec![0; rows];
-        parallel::run(mode, w, a, &mut y, workers, reps).unwrap();
+        if let Err(e) = parallel::run(mode, w, a, &mut y, workers, reps) {
+            fail("E_CLI", e);
+        }
         let mut out = io::stdout().lock();
         for v in y {
-            out.write_all(&v.to_le_bytes()).unwrap();
-        }
-        out.flush().unwrap();
-        if let Ok(status) = fs::read_to_string("/proc/self/status") {
-            if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
-                if let Some(kib) = line.split_whitespace().nth(1) {
-                    eprintln!("peak_rss_kib={kib}");
-                }
+            if out.write_all(&v.to_le_bytes()).is_err() {
+                fail("E_CLI", "output write failed");
             }
         }
+        if out.flush().is_err() {
+            fail("E_CLI", "output flush failed");
+        }
+        report_peak_rss();
         return;
     }
-    let units = if mode == "signs" {
-        cols
-    } else {
-        cols.div_ceil(5)
-    };
-    if mode == "packed1" {
-        assert_eq!(w.len(), rows * units);
-        assert!(w.iter().all(|&b| b < 243));
-    } else {
-        assert!(validate(w, rows, units, mode == "signs").is_some());
-    }
-    let acts: Vec<[i16; 5]> = a
-        .chunks(5)
-        .map(|g| std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8)))
-        .collect();
-    let mut y = vec![0; rows];
-    for _ in 0..reps {
-        match mode {
-            "packed1" => simd::evaluate(
-                mode,
-                black_box(w),
-                black_box(&acts),
-                black_box(&simd::Prepared::planar_only(&acts)),
-                black_box(&mut y),
-            ),
-            "groups" => unsafe {
-                group_eval(
-                    black_box(w),
-                    black_box(&prepare_groups(a)),
-                    black_box(&mut y),
-                )
-            },
-            "signs" => unsafe {
-                sign_eval(
-                    black_box(w),
-                    black_box(&prepare_signs(a)),
-                    black_box(&mut y),
-                )
-            },
-            _ => unreachable!(),
+    #[cfg(target_arch = "x86_64")]
+    {
+        let units = if mode == "signs" {
+            cols
+        } else {
+            cols.div_ceil(5)
+        };
+        if mode == "packed1" {
+            if w.len() != rows * units || w.iter().any(|&b| b >= 243) {
+                fail("E_CLI", "invalid packed1 input");
+            }
+        } else if validate(w, rows, units, mode == "signs").is_none() {
+            fail("E_CLI", "invalid sparse input");
         }
-        black_box(&y);
-    }
-    let mut out = io::stdout().lock();
-    for v in y {
-        out.write_all(&v.to_le_bytes()).unwrap()
+        let acts: Vec<[i16; 5]> = a
+            .chunks(5)
+            .map(|g| std::array::from_fn(|i| i16::from(g.get(i).copied().unwrap_or(0) as i8)))
+            .collect();
+        let mut y = vec![0; rows];
+        for _ in 0..reps {
+            match mode {
+                "packed1" => simd::evaluate(
+                    mode,
+                    black_box(w),
+                    black_box(&acts),
+                    black_box(&simd::Prepared::planar_only(&acts)),
+                    black_box(&mut y),
+                ),
+                "groups" => unsafe {
+                    group_eval(
+                        black_box(w),
+                        black_box(&prepare_groups(a)),
+                        black_box(&mut y),
+                    )
+                },
+                "signs" => unsafe {
+                    sign_eval(
+                        black_box(w),
+                        black_box(&prepare_signs(a)),
+                        black_box(&mut y),
+                    )
+                },
+                _ => unreachable!(),
+            }
+            black_box(&y);
+        }
+        let mut out = io::stdout().lock();
+        for v in y {
+            if out.write_all(&v.to_le_bytes()).is_err() {
+                fail("E_CLI", "output write failed");
+            }
+        }
     }
 }
 
@@ -526,14 +642,17 @@ mod tests {
                 let mut sg = Vec::new();
                 encode_signs(&row, &mut sg);
                 assert!(validate(&sg, 1, cols, true).is_some());
-                let mut y = [0];
-                if supported("groups") {
-                    unsafe { group_eval(&gm, &prepare_groups(&a), &mut y) };
-                    assert_eq!(y, [ref_y]);
-                }
-                if supported("signs") {
-                    unsafe { sign_eval(&sg, &prepare_signs(&a), &mut y) };
-                    assert_eq!(y, [ref_y]);
+                #[cfg(target_arch = "x86_64")]
+                {
+                    let mut y = [0];
+                    if supported("groups") {
+                        unsafe { group_eval(&gm, &prepare_groups(&a), &mut y) };
+                        assert_eq!(y, [ref_y]);
+                    }
+                    if supported("signs") {
+                        unsafe { sign_eval(&sg, &prepare_signs(&a), &mut y) };
+                        assert_eq!(y, [ref_y]);
+                    }
                 }
                 for (data, units, signs) in [(&gm, cols.div_ceil(5), false), (&sg, cols, true)] {
                     assert!(validate(&data[..data.len() - 1], 1, units, signs).is_none());
@@ -557,5 +676,44 @@ mod tests {
             b.push(code);
             assert!(validate(&b, 1, 1, false).is_none());
         }
+    }
+
+    // Verifies `stream_max_bytes` overflow checks and `run_stream_cli` argument validation.
+    // Topic: tests
+    #[test]
+    fn stream_cli_arg_validation_and_bounds() {
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        assert!(stream_max_bytes(1, 1, 1).is_some());
+        assert!(stream_max_bytes(8192, 8192, 128).is_some());
+        assert!(stream_max_bytes(usize::MAX, 2, 1).is_none());
+        assert!(run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "1"])).is_err());
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "1", "1", "1", "0", "x"]))
+                .is_err()
+        );
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "0", "1", "1", "1"])).is_err()
+        );
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "8193", "1", "1"])).is_err()
+        );
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "1", "129", "1"])).is_err()
+        );
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "1", "1", "bad"])).is_err()
+        );
+        assert!(
+            run_stream_cli("scalar", &s(&["bin", "stream-scalar", "1", "1", "1", "1", "bad"]))
+                .is_err()
+        );
+        assert_eq!(
+            parse_usize_arg(&s(&["a", "42"]), 1, "bad"),
+            Ok(42)
+        );
+        assert_eq!(
+            parse_usize_arg(&s(&["a"]), 1, "bad"),
+            Err("bad")
+        );
     }
 }
