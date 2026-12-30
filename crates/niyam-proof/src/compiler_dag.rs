@@ -1,7 +1,7 @@
 //! E2: typed scalar DAG lowering and exact independently rebuilt Lean certificate.
 //! Source-to-stack lowering and native host execution remain trusted boundaries.
 use super::{
-    check_reports, env, err, formal_value, op_name,
+    check_reports, env, err, formal_value, normalize_lf, op_name,
     runtime::{self, Code},
 };
 use niyam_eval::Value;
@@ -346,14 +346,18 @@ fn values(inputs: impl Iterator<Item = Value>) -> String {
         inputs.map(formal_value).collect::<Vec<_>>().join(", ")
     )
 }
+/// Build the canonical LF Lean certificate header linking the embedded core,
+/// runtime, and compiler-DAG models with the compiled graph definition.
+///
+/// Topic: compiler-DAG certificate generation
 fn certificate(code: &Code, graph: &Graph, params: &[Type], result: Type) -> String {
-    format!(
+    normalize_lf(&format!(
         "{CORE}\n{RUNTIME}\n{MODEL}\nnamespace NiyamDagGenerated\nopen Niyam NiyamCompilerDag\nset_option maxRecDepth 4096\nset_option maxHeartbeats 2000000\ndef code : NiyamRuntime.Code := {}\ndef params : List Ty := {}\ndef resultTy : Ty := {}\ndef graph : Graph := {}\ntheorem graph_ok : compile params resultTy code = some graph ∧ audit params resultTy graph = true := ⟨rfl,rfl⟩\n#print axioms graph_ok\n",
         code.lean(),
         types(params),
         ty_name(result),
         graph.lean()
-    )
+    ))
 }
 fn add_execution(
     text: &mut String,

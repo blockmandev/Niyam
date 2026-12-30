@@ -1,8 +1,12 @@
 //! Experimental AI1 arithmetic certificate. Not strict native ISA verification.
-use super::{AXIOM_REPORT, check_reports, env, err};
+use super::{AXIOM_REPORT, check_reports, env, err, normalize_lf};
 use niyam_syntax::Diagnostic;
 const MODEL: &str = include_str!("../../../proofs/TernaryKernel.lean");
 
+/// Validate AI1 ternary kernel dimensions and check its canonical LF Lean
+/// arithmetic shape certificate under the pinned axiom policy.
+///
+/// Topic: ternary certificate generation
 pub fn check_ternary_shape(
     rows: u32,
     cols: u32,
@@ -24,7 +28,7 @@ pub fn check_ternary_shape(
     let input = packed + cols;
     let output = rows * 4;
     let total = input + output;
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 theorem program_ok :
@@ -38,7 +42,7 @@ theorem program_ok :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     // The generic Int arithmetic model currently relies on Lean's standard
     // axioms. Explicitly pin the exact reports; never permit sorryAx.
     let reports = [

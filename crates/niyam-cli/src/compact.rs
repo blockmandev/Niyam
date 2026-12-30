@@ -5,10 +5,10 @@
 //! CPU/ABI conformance and the source/calculation boundary remain trusted.
 use crate::tiny;
 use niyam_proof::{
-    CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedHeap, CheckedLoop,
+    BranchArmPlan, CheckedCompactInput, CheckedCustomLoop, CheckedFrame, CheckedHeap, CheckedLoop,
     CheckedNativeStream, CheckedPairLoop, CheckedStack, CheckedWhile, CompactPlan, FrameOp,
-    LoopPlan, LoopStep, LoopTree, PairAction, PairSide, PairStep, StackPlan, StackSlot,
-    runtime::Code,
+    HeapIndex, HeapPlan, LoopPlan, LoopStep, LoopTree, MultiBranchPlan, MultiLoopPlan, PairAction,
+    PairSide, PairStep, StackPlan, StackSlot, runtime::Code,
 };
 use niyam_syntax::Op;
 
@@ -36,6 +36,166 @@ impl Native {
             .code
             .get_mut(at)
             .ok_or("E_COMPACT_BRANCH: bad relocation")? = d as u8;
+        Ok(())
+    }
+    /// Emit a placeholder near `call rel32` instruction and return the byte
+    /// offset of its 4-byte displacement for later patching by `patch_rel32`.
+    ///
+    /// Topic: compact ELF emission
+    fn call_rel32(&mut self) -> usize {
+        self.emit(&[0xe8, 0, 0, 0, 0]);
+        self.pos() - 4
+    }
+    /// Patch a 4-byte little-endian signed relative displacement emitted by `call_rel32`.
+    ///
+    /// Topic: compact ELF emission
+    fn patch_rel32(&mut self, at: usize, target: usize) -> Result<()> {
+        let d = i32::try_from(target as i64 - (at as i64 + 4))
+            .map_err(|_| "E_COMPACT_BRANCH: rel32 relocation out of range")?;
+        let slot = self
+            .code
+            .get_mut(at..at + 4)
+            .ok_or("E_COMPACT_BRANCH: bad rel32 relocation")?;
+        slot.copy_from_slice(&d.to_le_bytes());
+        Ok(())
+    }
+    /// Emit `mov [r14 + idx], rax` for checked mapping-0 word writes.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_store_m0(&mut self, idx: HeapIndex) {
+        match idx {
+            HeapIndex::Const(0) => self.emit(&[0x49, 0x89, 0x06]),
+            HeapIndex::Const(c) => self.emit(&[0x49, 0x89, 0x46, c * 8]),
+            HeapIndex::InputPlus(0) => self.emit(&[0x49, 0x89, 0x04, 0xde]),
+            HeapIndex::InputPlus(c) => self.emit(&[0x49, 0x89, 0x44, 0xde, c * 8]),
+        }
+    }
+    /// Emit `mov rax, [r14 + idx]` for checked mapping-0 word reads.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_load_m0(&mut self, idx: HeapIndex) {
+        match idx {
+            HeapIndex::Const(0) => self.emit(&[0x49, 0x8b, 0x06]),
+            HeapIndex::Const(c) => self.emit(&[0x49, 0x8b, 0x46, c * 8]),
+            HeapIndex::InputPlus(0) => self.emit(&[0x49, 0x8b, 0x04, 0xde]),
+            HeapIndex::InputPlus(c) => self.emit(&[0x49, 0x8b, 0x44, 0xde, c * 8]),
+        }
+    }
+    /// Emit `mov [r15 + idx], rax` for checked mapping-1 word writes.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_store_m1(&mut self, idx: HeapIndex) {
+        match idx {
+            HeapIndex::Const(0) => self.emit(&[0x49, 0x89, 0x07]),
+            HeapIndex::Const(c) => self.emit(&[0x49, 0x89, 0x47, c * 8]),
+            HeapIndex::InputPlus(0) => self.emit(&[0x49, 0x89, 0x04, 0xdf]),
+            HeapIndex::InputPlus(c) => self.emit(&[0x49, 0x89, 0x44, 0xdf, c * 8]),
+        }
+    }
+    /// Emit `add rax, [r15 + idx]` for checked mapping-1 read-and-sum.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_add_m1(&mut self, idx: HeapIndex) {
+        match idx {
+            HeapIndex::Const(0) => self.emit(&[0x49, 0x03, 0x07]),
+            HeapIndex::Const(c) => self.emit(&[0x49, 0x03, 0x47, c * 8]),
+            HeapIndex::InputPlus(0) => self.emit(&[0x49, 0x03, 0x04, 0xdf]),
+            HeapIndex::InputPlus(c) => self.emit(&[0x49, 0x03, 0x44, 0xdf, c * 8]),
+        }
+    }
+    /// Emit one M8.8 conditional branch arm writing and reading both mappings.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_branch_arm(&mut self, arm: BranchArmPlan) {
+        self.emit(&[0x48, 0x8d, 0x43, arm.k0]); // lea rax, [rbx + k0]
+        self.emit_store_m0(arm.idx0);
+        self.emit(&[0x48, 0x8d, 0x43, arm.k1]); // lea rax, [rbx + k1]
+        self.emit_store_m1(arm.idx1);
+        self.emit_load_m0(arm.idx0);
+        self.emit_add_m1(arm.idx1);
+    }
+    /// Emit the shared M8.8 two-mapping allocation prefix (`m0` -> `r14`,
+    /// `m1` -> `r15`, byte lengths saved on stack) and return patch sites for
+    /// `(call_mmap0, jae_alloc_fail, call_mmap1, jae_unwind_m0)`.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_multi_heap_allocs(&mut self, pad0: u8, pad1: u8) -> (usize, usize, usize, usize) {
+        self.emit(&[0x48, 0x93]); // xchg rax, rbx (save n in rbx)
+        self.emit(&[0x48, 0x8d, 0x73, pad0]); // lea rsi, [rbx + pad0]
+        let call0 = self.call_rel32();
+        let alloc_fail = self.short(0x73); // jae alloc_fail
+        self.emit(&[0x56, 0x49, 0x89, 0xc6]); // push rsi; mov r14, rax
+        self.emit(&[0x48, 0x8d, 0x73, pad1]); // lea rsi, [rbx + pad1]
+        let call1 = self.call_rel32();
+        let unwind_m0 = self.short(0x73); // jae unwind_m0
+        self.emit(&[0x56, 0x49, 0x89, 0xc7]); // push rsi; mov r15, rax
+        (call0, alloc_fail, call1, unwind_m0)
+    }
+    /// Emit the shared M8.8 LIFO `munmap` join, partial-alloc unwind handler,
+    /// exit(3)/exit(4) stubs, `do_mmap`, and `do_munmap` subroutines, patching
+    /// all allocation and cleanup relocations.
+    ///
+    /// Topic: compact ELF emission
+    fn emit_multi_heap_epilogue(
+        &mut self,
+        call0: usize,
+        alloc_fail_jcc: usize,
+        call1: usize,
+        unwind_jcc: usize,
+    ) -> Result<()> {
+        // join: preserve scalar result in rbx, unmap m1 then m0, restore rax.
+        self.emit(&[0x48, 0x93, 0x4c, 0x89, 0xff, 0x5e]); // xchg rax,rbx; mov rdi,r15; pop rsi
+        let unmap1 = self.call_rel32();
+        self.emit(&[0x4c, 0x89, 0xf7, 0x5e]); // mov rdi,r14; pop rsi
+        let unmap0 = self.call_rel32();
+        self.emit(&[0x48, 0x93]); // xchg rax,rbx
+        let done = self.short(0xeb); // jmp done
+
+        // unwind_m0: second mmap failed; unmap m0 deterministically before exit(3).
+        let unwind_pos = self.pos();
+        self.patch_short(unwind_jcc, unwind_pos)?;
+        self.emit(&[0x4c, 0x89, 0xf7, 0x5e]); // mov rdi,r14; pop rsi
+        let unmap_unwind = self.call_rel32();
+
+        // alloc_fail (exit 3) and release_fail (exit 4).
+        let alloc_fail_pos = self.pos();
+        self.patch_short(alloc_fail_jcc, alloc_fail_pos)?;
+        self.emit(&[
+            0x6a, 3, 0x5f, // push 3; pop rdi
+            0x6a, 60, 0x58, 0x0f, 0x05, // push 60; pop rax; syscall
+        ]);
+        let release_fail_pos = self.pos();
+        self.emit(&[0x6a, 4, 0x5f, 0xeb, 0xf6]); // push 4; pop rdi; jmp do_exit
+
+        // do_mmap: rsi = word count -> shl rsi,3; anonymous private RW mmap; cmp -4095; ret
+        let do_mmap_pos = self.pos();
+        self.patch_rel32(call0, do_mmap_pos)?;
+        self.patch_rel32(call1, do_mmap_pos)?;
+        self.emit(&[
+            0x48, 0xc1, 0xe6, 3, // shl rsi, 3
+            0x31, 0xff, // xor edi, edi
+            0x6a, 3, 0x5a, // push 3; pop rdx (PROT_READ|PROT_WRITE)
+            0x6a, 0x22, 0x41, 0x5a, // push 0x22; pop r10 (MAP_PRIVATE|MAP_ANONYMOUS)
+            0x6a, 0xff, 0x41, 0x58, // push -1; pop r8 (fd = -1)
+            0x45, 0x31, 0xc9, // xor r9d, r9d (offset = 0)
+            0x6a, 9, 0x58, // push 9; pop rax (SYS_mmap)
+            0x0f, 0x05, // syscall
+            0x48, 0x3d, 1, 0xf0, 0xff, 0xff, // cmp rax, -4095
+            0xc3, // ret
+        ]);
+
+        // do_munmap: rdi = base, rsi = len -> munmap; test rax,rax; jnz release_fail; ret
+        let do_munmap_pos = self.pos();
+        self.patch_rel32(unmap1, do_munmap_pos)?;
+        self.patch_rel32(unmap0, do_munmap_pos)?;
+        self.patch_rel32(unmap_unwind, do_munmap_pos)?;
+        self.emit(&[0x6a, 11, 0x58, 0x0f, 0x05, 0x48, 0x85, 0xc0]);
+        let rel_fail_jcc = self.short(0x75);
+        self.patch_short(rel_fail_jcc, release_fail_pos)?;
+        self.emit(&[0xc3]); // ret
+
+        let done_pos = self.pos();
+        self.patch_short(done, done_pos)?;
         Ok(())
     }
     // Choose the shortest valid conditional branch to an existing label.
@@ -594,12 +754,122 @@ fn frame_plan_image(
         (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
     ))
 }
-/// M8.7: direct Linux mmap/munmap ABI block. R12 saves input, R13
-/// requested byte length, R14 base, R15 checked last-word address.
-/// The exact block bytes and source-bound ownership model are checked
-/// independently; actual kernel/CPU behavior remains trusted.
+/// M8.7/M8.8: direct Linux mmap/munmap ABI block emitter dispatching single-
+/// mapping, multi-mapping conditional branch, and multi-mapping loop plans.
+/// Every emitted ELF stays within the 512-byte IO1 compact envelope and is
+/// independently decoded by Lean; kernel/CPU ABI remains trusted.
+///
+/// Topic: compact ELF emission
 pub(crate) fn heap_image(proof: &CheckedHeap) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
-    heap_plan_image(proof.limit(), proof.increment())
+    match proof.plan() {
+        HeapPlan::Single { increment } => heap_plan_image(proof.limit(), increment),
+        HeapPlan::MultiBranch(plan) => multi_branch_plan_image(proof.limit(), plan),
+        HeapPlan::MultiLoop(plan) => multi_loop_plan_image(proof.limit(), plan),
+    }
+}
+
+/// Emit the M8.8 two-mapping conditional branching ELF (`<= 512` bytes) matching
+/// `NiyamHeapMachine.encodeMultiBranchCore` byte-for-byte.
+///
+/// Topic: compact ELF emission
+fn multi_branch_plan_image(
+    limit: u64,
+    p: MultiBranchPlan,
+) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    let (call0, alloc_fail, call1, unwind_m0) = m.emit_multi_heap_allocs(p.pad0, p.pad1);
+    if p.pivot <= 127 {
+        m.emit(&[0x48, 0x83, 0xfb, p.pivot as u8]); // cmp rbx, imm8
+    } else {
+        m.emit(&[0x48, 0x81, 0xfb]); // cmp rbx, imm32
+        m.emit(&p.pivot.to_le_bytes());
+    }
+    let else_jcc = m.short(0x73); // jae else_lbl
+    m.emit_branch_arm(p.then_arm);
+    let join_jmp = m.short(0xeb); // jmp join_lbl
+    let else_pos = m.pos();
+    m.patch_short(else_jcc, else_pos)?;
+    m.emit_branch_arm(p.else_arm);
+    let join_pos = m.pos();
+    m.patch_short(join_jmp, join_pos)?;
+    m.emit_multi_heap_epilogue(call0, alloc_fail, call1, unwind_m0)?;
+    let end = m.pos();
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
+}
+
+/// Emit the M8.8 two-mapping bounded loop ELF (`<= 512` bytes) matching
+/// `NiyamHeapMachine.encodeMultiLoopCore` byte-for-byte.
+///
+/// Topic: compact ELF emission
+fn multi_loop_plan_image(
+    limit: u64,
+    p: MultiLoopPlan,
+) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
+    let mut m = Native::default();
+    let fail = m.parse_u64()?;
+    m.guard(
+        &Code::Seq(
+            Box::new(Code::Seq(
+                Box::new(Code::Load(0)),
+                Box::new(Code::Num(limit)),
+            )),
+            Box::new(Code::Binary(Op::Le)),
+        ),
+        fail,
+    )?;
+    let start = m.pos();
+    let (call0, alloc_fail, call1, unwind_m0) = m.emit_multi_heap_allocs(p.pad0, p.pad1);
+    m.emit(&[0x49, 0x89, 0xdc]); // mov r12, rbx (remaining iterations)
+    if p.seed == 0 {
+        m.emit(&[0x31, 0xc0]); // xor eax, eax
+    } else {
+        m.emit(&[0x6a, p.seed, 0x58]); // push seed; pop rax
+    }
+    m.emit(&[0x4d, 0x85, 0xe4]); // test r12, r12
+    let loop_done = m.short(0x74); // jz post_off
+    let loop_head = m.pos();
+    m.emit(&[
+        0x48, 0x83, 0xf8, p.pivot, // cmp rax, pivot
+        0x73, 6, // jae loop_else
+        0x48, 0x83, 0xc0, p.inc, // add rax, inc
+        0xeb, 4, // jmp loop_step
+        0x48, 0x83, 0xe8, p.dec, // sub rax, dec
+        0x49, 0x89, 0x04, 0xc6, // mov [r14 + rax*8], rax
+        0x49, 0xff, 0xcc, // dec r12
+    ]);
+    let loop_again = m.short(0x75); // jnz loop_head
+    m.patch_short(loop_again, loop_head)?;
+    let post_pos = m.pos();
+    m.patch_short(loop_done, post_pos)?;
+    m.emit(&[
+        0x48, 0x8d, 0x50, p.k0, // lea rdx, [rax + k0]
+        0x49, 0x89, 0x14, 0xc6, // mov [r14 + rax*8], rdx
+        0x48, 0x8d, 0x53, p.k1, // lea rdx, [rbx + k1]
+        0x49, 0x89, 0x14, 0xdf, // mov [r15 + rbx*8], rdx
+        0x49, 0x8b, 0x04, 0xc6, // mov rax, [r14 + rax*8]
+        0x49, 0x03, 0x04, 0xdf, // add rax, [r15 + rbx*8]
+    ]);
+    m.emit_multi_heap_epilogue(call0, alloc_fail, call1, unwind_m0)?;
+    let end = m.pos();
+    Ok((
+        m.write_u64()?,
+        (tiny::ENTRY as usize + start)..(tiny::ENTRY as usize + end),
+    ))
 }
 fn heap_plan_image(limit: u64, k: u32) -> Result<(Vec<u8>, std::ops::Range<usize>)> {
     let mut m = Native::default();
@@ -987,6 +1257,66 @@ mod tests {
         }
     }
 
+    /// Verify native Linux x86-64 execution parity across boundary inputs for
+    /// M8.8 multi-mapping conditional branch and bounded loop ELFs.
+    ///
+    /// Topic: tests
+    #[test]
+    fn dynamic_multi_heap_branch_and_loop_native_bounds() {
+        let tmp = Scratch::create(&std::env::temp_dir(), "niyam-multi-heap-native").unwrap();
+        let path = tmp.path().join("program");
+        let branch = MultiBranchPlan {
+            pad0: 2,
+            pad1: 2,
+            pivot: 16,
+            then_arm: BranchArmPlan {
+                idx0: HeapIndex::Const(0),
+                k0: 5,
+                idx1: HeapIndex::InputPlus(0),
+                k1: 9,
+            },
+            else_arm: BranchArmPlan {
+                idx0: HeapIndex::InputPlus(0),
+                k0: 3,
+                idx1: HeapIndex::Const(1),
+                k1: 12,
+            },
+        };
+        let (image, region) = multi_branch_plan_image(1023, branch).unwrap();
+        assert!(image.len() <= 512, "multi-branch ELF {} > 512", image.len());
+        assert!(region.len() <= 190);
+        install(&path, &image);
+        for n in [0, 1, 15, 16, 17, 1023] {
+            run(&path, n, branch.eval(n).unwrap());
+        }
+        let out = execute(Command::new(&path).arg("1024"));
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+
+        let loop_plan = MultiLoopPlan {
+            pad0: 16,
+            pad1: 2,
+            seed: 0,
+            lo: 0,
+            hi: 15,
+            pivot: 8,
+            inc: 1,
+            dec: 1,
+            k0: 5,
+            k1: 7,
+        };
+        let (image, region) = multi_loop_plan_image(1023, loop_plan).unwrap();
+        assert!(image.len() <= 512, "multi-loop ELF {} > 512", image.len());
+        assert!(region.len() <= 190);
+        install(&path, &image);
+        for n in [0, 1, 7, 8, 9, 25, 1023] {
+            run(&path, n, loop_plan.eval(n).unwrap());
+        }
+        let out = execute(Command::new(&path).arg("1024"));
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+
     #[test]
     fn native_stream_boundaries_and_reference() {
         let tmp = Scratch::create(&std::env::temp_dir(), "niyam-stream-native").unwrap();
@@ -1240,3 +1570,6 @@ mod tests {
         assert!(out.stdout.is_empty());
     }
 }
+
+#[cfg(test)]
+mod portable_heap_tests;

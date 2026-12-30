@@ -1,13 +1,16 @@
 //! Independent proof replay for compact U64 argv/decimal-output adapters.
 //! The model includes decoded instruction/branch layout and checked block
 //! semantics. It does not claim general x86 or kernel ABI verification.
-use super::{check_reports, env, err};
+use super::{check_reports, env, err, normalize_lf};
 use niyam_syntax::Diagnostic;
 
 const MODEL: &str = include_str!("../../../proofs/NativeIO.lean");
 
 /// Certifies the actual complete emitted ELF, including header, prefix and
-/// suffix. The middle calculation remains the responsibility of its profile.
+/// suffix, returning canonical LF certificate text. The middle calculation
+/// remains the responsibility of its profile.
+///
+/// Topic: native-IO certificate generation
 pub fn check_compact_io(bytes: &[u8]) -> Result<String, Diagnostic> {
     if !(317..=512).contains(&bytes.len()) {
         return Err(err("E_IO_MODEL", "invalid compact ELF extent"));
@@ -17,7 +20,7 @@ pub fn check_compact_io(bytes: &[u8]) -> Result<String, Diagnostic> {
         .map(u8::to_string)
         .collect::<Vec<_>>()
         .join(",");
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
@@ -56,7 +59,7 @@ theorem output_status (requested returned : Nat) :
 #print axioms printer_ok
 end NiyamIOGenerated
 "#
-    );
+    ));
     // Every theorem named in the embedded model must be axiom-free,
     // as must the six generated theorems.
     let mut reports: Vec<String> = MODEL
@@ -83,4 +86,32 @@ end NiyamIOGenerated
     let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
     check_reports(&text, &lean, &refs)?;
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verify IO1 extent bounds (317..=512 bytes) and missing-checker failure
+    /// reject malformed compact ELFs fail-closed before Lean invocation.
+    ///
+    /// Topic: tests
+    #[test]
+    fn compact_io_rejects_invalid_extents() {
+        for bad_len in [0usize, 176, 316, 513, 1024] {
+            let err = check_compact_io(&vec![0u8; bad_len]).unwrap_err();
+            assert_eq!(err.code, "E_IO_MODEL", "bad_len={bad_len}");
+        }
+    }
+
+    /// Verify pinned Lean 4.19.0 rejects a syntactically sized 317-byte ELF
+    /// with tampered header/adapter bytes under `check_compact_io`.
+    ///
+    /// Topic: tests
+    #[test]
+    #[ignore = "requires pinned Lean"]
+    fn compact_io_rejects_malformed_image_in_kernel() {
+        let err = check_compact_io(&[0u8; 317]).unwrap_err();
+        assert_eq!(err.code, "E_PROOF_REJECTED");
+    }
 }

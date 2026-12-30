@@ -11,9 +11,13 @@ Use the [pinned tools](STACK.md) on Linux x86-64. Set `NIYAM_LEAN` to the truste
 
 ```sh
 timeout 120s cargo run --locked -p niyam-cli -- check examples/universal_add.nym
+timeout 120s "$NIYAM_LEAN" proofs/HeapMachine.lean
+timeout 120s "$NIYAM_LEAN" proofs/Memory.lean
+timeout 120s cargo run --locked -p niyam-cli -- build-heap-machine examples/heap_word.nym 512
+timeout 120s cargo run --locked -p niyam-cli -- verify-heap-machine target/niyam/heap-machine-build-... 512
 ```
 
-For artifact replay, use the [root README build and verify example](../README.md#universally-checked-function-and-native-program). Run the [verification suite](TESTING.md) before reporting proof evidence. Capture the command, revision, exit status and relevant diagnostics.
+`build-heap-machine` and `verify-heap-machine` enforce M1 contract typing (`niyam-core`), M2 ownership/borrowing/branching cleanup (`proofs/Memory.lean`), M8.7/M8.8 multi-mapping bounds, indexing, and ABI-block decoding (`proofs/HeapMachine.lean`), IO1 decimal adapter checks (`proofs/NativeIO.lean`), and exact byte regeneration within the 512-byte compact ELF limit on Linux x86-64. For artifact replay, use the [root README build and verify example](../README.md#universally-checked-function-and-native-program). Run the [verification suite](TESTING.md) before reporting proof evidence. Capture the command, revision, exit status and relevant diagnostics.
 
 ## Monitoring and failures
 

@@ -3,6 +3,7 @@
 ## Index
 
 - Trust boundary: compiler, proof checker and artifacts
+- M2 ownership assurance boundary: proved model guarantees versus runtime and lowering trust
 - Build and interop: dependency and authority decisions
 - Reporting: evidence and private disclosure
 
@@ -11,6 +12,12 @@
 Treat source programs, bundles, proof candidates and external tool responses as untrusted inputs. Strict admission requires all supported obligations to pass the pinned Lean kernel under the approved axiom policy. Reject missing, malformed or stale certificates, checker failures and unsupported features. Identify the checked theorem, model, bound source or bytes, and trusted components for each claimed property. [VERIFICATION.md](VERIFICATION.md) describes the current coverage.
 
 Artifact digests bind evidence to bytes. A mutable manifest with updated digests cannot authenticate its publisher. Verify through the profile's checker and replay path. Keep source-lowering correspondence, the Rust emitter and toolchain, and unmodeled native adapters or OS behavior in the assurance boundary. Review resource exhaustion, side channels and host faults separately.
+
+## M2 ownership assurance boundary
+
+The M2 formal model in [`proofs/Memory.lean`](../proofs/Memory.lean) establishes abstract resource-safety invariants axiom-free under the pinned Lean 4.19.0 kernel (zero `sorry`, `admit`, or custom axioms): single-owner uniqueness, move revocation, tombstone permanence across allocations, shared/exclusive borrow exclusivity, non-wrapping bounds and checked size/alignment acquisition, deterministic LIFO scope and early-exit cleanup, payload and per-class conservation accounting, acyclic nested ownership, and explicit rejection of use-after-move, use-after-release, aliased/conflicting borrows, escaping borrows, double cleanup, omitted cleanup, overflow, and cycles. See the [memory model](../MEMORY_MODEL.md).
+
+Concrete `.nymem` traces rely on lowering in `niyam-ownership` and kernel replay in `niyam-proof` (`niyam-cli memory-check`) to check that a specific lowered command sequence executes cleanly within its declared live-byte budget. These abstract model proofs and trace replay checks do **not** verify parser/lowering correspondence, native heap allocators, OS syscall/page reclamation, Rust/LLVM or direct-ELF machine-code memory safety, or survival across abrupt host termination (crash, power loss, or host OOM). Keep those layers explicitly in the trusted base until corresponding lower-level proofs exist; see [ASSUMPTIONS.md](ASSUMPTIONS.md#m2-ownership-model-boundary).
 
 ## Build and interop
 

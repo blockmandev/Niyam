@@ -4,6 +4,8 @@ use niyam_syntax::Diagnostic;
 
 /// Check a literal byte list against an explicit file-size budget, then return
 /// the exact Lean certificate text. Serialization to/from disk remains trusted.
+///
+/// Topic: binary-size certificate generation
 pub fn check_binary_size(bytes: &[u8], budget: u64) -> Result<String, Diagnostic> {
     if bytes.len() > 512 {
         return Err(err(
@@ -23,7 +25,7 @@ pub fn check_binary_size(bytes: &[u8], budget: u64) -> Result<String, Diagnostic
         .collect::<Vec<_>>()
         .join(", ");
     let text = format!(
-        "set_option maxRecDepth 2048\nnamespace NiyamGenerated\ndef bytes : List Nat := [{list}]\n\
+        "set_option maxRecDepth 4096\nnamespace NiyamGenerated\ndef bytes : List Nat := [{list}]\n\
          theorem program_ok : bytes.length = {} ∧ bytes.length ≤ {budget} := by\n  \
          exact ⟨rfl, of_decide_eq_true rfl⟩\n#print axioms program_ok\nend NiyamGenerated\n",
         bytes.len()

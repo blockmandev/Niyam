@@ -1,5 +1,5 @@
 //! Universal source proof and bounded stack lowering for one runtime U64 input.
-use super::{MODEL, check_reports, env, err, runtime::Code, universal};
+use super::{MODEL, check_reports, env, err, normalize_lf, runtime::Code, universal};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 /// Constructed only after the pinned kernel checks the universally quantified
@@ -139,6 +139,10 @@ fn guards(e: &Expr, name: &str, out: &mut Vec<Code>, fuel: &mut usize) -> Result
         _ => Err(err("E_INPUT_SCOPE", "unsupported runtime precondition")),
     }
 }
+/// Verify an input-parameterized numeric program and emit a canonical LF Lean
+/// certificate tying the parsed tree, stack compilation, and universal spec.
+///
+/// Topic: input proof generation
 pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
     // The existing closed-main profile is unchanged. This opt-in profile
     // type checks the single function as a library function.
@@ -168,10 +172,15 @@ pub fn check_input(source: &str) -> Result<CheckedInput, Diagnostic> {
     let code = tree.compile(0);
     let tree_text = tree.lean();
     let code_text = code.lean();
-    let universal = universal::generate(f, 0)?;
+    let ir = program.ir();
+    let ir_main = ir
+        .functions
+        .first()
+        .ok_or_else(|| err("E_INPUT_SCOPE", "missing IR function for input profile"))?;
+    let universal = universal::generate(ir_main, 0, ir, &[], &[])?;
     let stack_model = include_str!("../../../proofs/Runtime.lean");
     let input_model = include_str!("../../../proofs/Input.lean");
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 {stack_model}
 {input_model}
@@ -197,7 +206,7 @@ theorem input_ok (a : Fin limit)
 #print axioms input_ok
 end NiyamInputGenerated
 "#
-    );
+    ));
     if text.len() > 262_144 {
         return Err(err("E_LIMIT", "generated input proof exceeds size limit"));
     }
@@ -236,9 +245,13 @@ impl CheckedOptimizedInput {
         &self.text
     }
 }
+/// Extend a checked input certificate with the guard-elimination proof in
+/// canonical LF form across Windows and Unix checkouts.
+///
+/// Topic: input proof generation
 pub fn check_optimized_input(source: &str) -> Result<CheckedOptimizedInput, Diagnostic> {
     let input = check_input(source)?;
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{}
 {}
 {}
@@ -264,7 +277,7 @@ end NiyamInputOptimizationGenerated
         input.text(),
         include_str!("../../../proofs/Native.lean"),
         include_str!("../../../proofs/InputOptimize.lean")
-    );
+    ));
     if text.len() > 524_288 {
         return Err(err(
             "E_LIMIT",
@@ -307,13 +320,17 @@ impl CheckedRewrittenInput {
         &self.text
     }
 }
+/// Extend a checked input certificate with the semantics-preserving rewrite
+/// proof in canonical LF form.
+///
+/// Topic: input proof generation
 pub fn check_rewritten_input(source: &str) -> Result<CheckedRewrittenInput, Diagnostic> {
     let input = check_input(source)?;
     let (tree, witness) = input.tree.rewrite();
     let body = tree.compile(0);
     let tree_text = tree.lean();
     let code_text = body.lean();
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{}
 {}
 {}
@@ -355,7 +372,7 @@ end NiyamInputRewriteGenerated
         include_str!("../../../proofs/Native.lean"),
         include_str!("../../../proofs/InputOptimize.lean"),
         include_str!("../../../proofs/InputRewrite.lean")
-    );
+    ));
     if text.len() > 524_288 {
         return Err(err("E_LIMIT", "generated rewrite proof exceeds size limit"));
     }
@@ -449,11 +466,15 @@ impl CheckedCompactInput {
         &self.text
     }
 }
+/// Extend a checked rewrite certificate with the selected compact plan proof in
+/// canonical LF form across Windows and Unix checkouts.
+///
+/// Topic: input proof generation
 pub fn check_compact_input(source: &str) -> Result<CheckedCompactInput, Diagnostic> {
     let rewritten = check_rewritten_input(source)?;
     let plan = CompactPlan::select(&rewritten.tree);
     let plan_text = plan.lean();
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{}
 {}
 namespace NiyamInputCompactGenerated
@@ -488,7 +509,7 @@ end NiyamInputCompactGenerated
 "#,
         rewritten.text(),
         include_str!("../../../proofs/InputCompact.lean")
-    );
+    ));
     if text.len() > 524_288 {
         return Err(err("E_LIMIT", "generated compact proof exceeds size limit"));
     }

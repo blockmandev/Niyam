@@ -1,6 +1,8 @@
 //! Concrete validation of executable bytes against an independent Lean decoder.
 //! The calculation region is modeled, not ELF loading or the output adapter.
-use super::{AXIOM_REPORT, CheckedProof, check_reports, env, err, runtime::check_runtime};
+use super::{
+    AXIOM_REPORT, CheckedProof, check_reports, env, err, normalize_lf, runtime::check_runtime,
+};
 use niyam_syntax::Diagnostic;
 
 const MODEL: &str = include_str!("../../../proofs/Native.lean");
@@ -9,7 +11,9 @@ const NATIVE_REPORT: &str = "'NiyamGenerated.native_ok' does not depend on any a
 
 /// Validate actual file bytes. The bounded calculation region starts at file
 /// offset 176; stop is the emitter's declared output-adapter boundary.
-/// No arbitrary user-supplied Lean source is accepted.
+/// Emits canonical LF certificate text and rejects arbitrary user Lean source.
+///
+/// Topic: native-bytes certificate generation
 pub fn check_native_bytes(
     proof: &CheckedProof,
     bytes: &[u8],
@@ -28,7 +32,7 @@ pub fn check_native_bytes(
         .map(u8::to_string)
         .collect::<Vec<_>>()
         .join(", ");
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{runtime}
 {MODEL}
 namespace NiyamGenerated
@@ -46,7 +50,7 @@ theorem native_ok :
 #print axioms native_ok
 end NiyamGenerated
 "#
-    );
+    ));
     let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
     check_reports(
         &text,

@@ -1,12 +1,16 @@
 //! Opt-in source-model checker for closed resource traces, not native execution.
-use super::{check_text, env};
+use super::{check_text, env, normalize_lf};
 use niyam_syntax::Diagnostic;
 
 const MODEL: &str = include_str!("../../../proofs/Memory.lean");
 
+/// Parse an ownership resource trace and assemble its canonical LF Lean
+/// transition, budget, and cleanup certificate text.
+///
+/// Topic: ownership trace certificate generation
 fn prepare(source: &str) -> Result<String, Diagnostic> {
     let trace = niyam_ownership::parse(source)?;
-    Ok(format!(
+    Ok(normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamMemory
@@ -28,7 +32,7 @@ end NiyamGenerated
 "#,
         trace.budget(),
         trace.lean_commands()
-    ))
+    )))
 }
 
 /// Succeeds only if Lean proves every transition, the prefix budget, and final cleanup.

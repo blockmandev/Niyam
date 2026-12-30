@@ -1,6 +1,6 @@
 //! E3: source-bound register-only first-square stream and independent
 //! fixed native block decoder. No runtime collection or heap is admitted.
-use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use super::{AXIOM_REPORT, check_reports, check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/NativeStream.lean");
@@ -24,6 +24,10 @@ impl CheckedNativeStream {
         self.divisor
     }
 
+    /// Bind emitted stream-scan core bytes to the checked obligation using
+    /// canonical LF text across Windows and Unix checkouts.
+    ///
+    /// Topic: native-stream certificate generation
     pub fn certify(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() != 73 {
             return Err(err("E_STREAM_CORE", "expected 73-byte block"));
@@ -35,7 +39,7 @@ impl CheckedNativeStream {
             .join(",");
         let l = self.limit;
         let d = self.divisor;
-        let mut text = format!(
+        let mut text = normalize_lf(&format!(
             r#"{}
 namespace NiyamGenerated
 open NiyamNativeStream
@@ -55,7 +59,7 @@ theorem stream_word_safe (n i : Nat) (hn : n≤{l}) (hi : i<n) :
 #print axioms stream_word_safe
 "#,
             self.text
-        );
+        ));
         let mut reports = vec![
             AXIOM_REPORT,
             "'NiyamGenerated.exact_stream_decode' does not depend on any axioms",
@@ -64,7 +68,7 @@ theorem stream_word_safe (n i : Nat) (hn : n≤{l}) (hi : i<n) :
             "'NiyamGenerated.stream_word_safe' does not depend on any axioms",
         ];
         if u64::from(l) * u64::from(l) < d {
-            text.push_str(&format!(
+            text.push_str(&normalize_lf(&format!(
                 r#"
 theorem stream_full_scan (n : Nat) (hn : n≤{l}) :
     decodedRun streamBytes n=some (Search.miss n) := by
@@ -72,7 +76,7 @@ theorem stream_full_scan (n : Nat) (hn : n≤{l}) :
   rw [(stream_admitted n hn).1,full_scan n {d} h]
 #print axioms stream_full_scan
 "#
-            ));
+            )));
             reports.push("'NiyamGenerated.stream_full_scan' does not depend on any axioms");
         }
         text.push_str("end NiyamGenerated\n");
@@ -100,6 +104,10 @@ fn le_literal(e: &Expr, name: &str) -> Result<u64, Diagnostic> {
         Err(scope())
     }
 }
+/// Validate a bounded native-stream program and assemble its canonical LF
+/// Lean proof obligation text.
+///
+/// Topic: native-stream certificate generation
 fn prepare(source: &str) -> Result<CheckedNativeStream, Diagnostic> {
     let p = niyam_syntax::parse(source)?;
     let [f] = p.functions.as_slice() else {
@@ -138,7 +146,7 @@ fn prepare(source: &str) -> Result<CheckedNativeStream, Diagnostic> {
             "result bound must cover limit squared",
         ));
     }
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamNativeStream
@@ -149,7 +157,7 @@ theorem program_ok (n : Nat) (hn : n≤{limit}) :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     Ok(CheckedNativeStream {
         source: source.to_owned(),
         text,

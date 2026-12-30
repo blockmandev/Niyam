@@ -18,7 +18,7 @@ P1 is the active, approved synthetic benchmark diagnosis, with no track advancem
 
 ### Parts
 
-- M1 — complete the canonical typed IR, modular contract and lowering acceptance in the root roadmap. test: `timeout 600s cargo test --workspace --locked` exercises reference evaluation, admission and rejection.
+- M1 — canonical typed IR (`niyam-ir-v1` / `core-model-v1`), safe-Rust SHA-256 artifact hashing, AST/IR/`BigNat` reference parity, modular universal contract checking (`guard_modular`), formal IR-to-core lowering correspondence (`ir_lower_program_correct`), library-mode checking, and fail-closed `niyam-bundle-v4` artifact rejection implemented and checked axiom-free in `proofs/Core.lean`. test: `timeout 600s cargo test --workspace --locked` exercises reference evaluation, admission, and rejection, and `timeout 120s "$NIYAM_LEAN" proofs/Core.lean` verifies all 13 axiom-free named core theorems.
 - M2 — finish ownership, borrow, cleanup and negative cases in the [memory model](../MEMORY_MODEL.md). test: `timeout 120s "$NIYAM_LEAN" proofs/Memory.lean` checks the current ownership model.
 - M8 — finish the native control-flow and resource gates, including multiple mappings, indexing and branching cleanup identified in the [handover](../NIYAM_MASTER_HANDOVER.md#4-main-language-history-and-remaining-gates). test: `timeout 900s env NIYAM_LEAN="$NIYAM_LEAN" cargo test --workspace --locked -- --ignored` exercises native execution and certificate replay.
 

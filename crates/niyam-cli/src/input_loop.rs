@@ -15,6 +15,9 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Bundle profile tag identifying manifest metadata and staging directory prefix.
+///
+/// Topic: input-loop bundle verification
 #[derive(Clone, Copy)]
 enum Profile {
     Bounded,
@@ -27,101 +30,87 @@ enum Profile {
     HeapMachine,
     NativeStream,
 }
-fn manifest(dir: &Path, len: usize, budget: u64, profile: Profile) -> Result<String> {
-    let mut text = format!(
-        "niyam-input-loop-v1\nverification=abstract-bounded-loop-and-exact-regeneration\nbackend=compact-direct-elf-encoder-and-adapters-trusted\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={len}\nbudget={budget}\n"
-    );
-    if matches!(profile, Profile::Custom) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-custom-loop-v1")
-            .replace(
+impl Profile {
+    /// Return `(header_version, verification_line, backend_line)` for `manifest`.
+    ///
+    /// Topic: input-loop bundle verification
+    fn manifest_fields(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Bounded => (
+                "niyam-input-loop-v2",
                 "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-encoder-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::Custom => (
+                "niyam-custom-loop-v2",
                 "abstract-custom-invariant-loop-and-exact-regeneration",
-            );
-    }
-    if matches!(profile, Profile::Pair) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-pair-loop-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-encoder-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::Pair => (
+                "niyam-pair-loop-v2",
                 "abstract-conservation-loop-and-exact-regeneration",
-            );
-    }
-    if matches!(profile, Profile::While) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-while-loop-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-encoder-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::While => (
+                "niyam-while-loop-v2",
                 "abstract-termination-decoded-loop-core-and-exact-regeneration",
-            );
-    }
-    if matches!(profile, Profile::WhileMachine) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-while-machine-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-encoder-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::WhileMachine => (
+                "niyam-while-machine-v2",
                 "decoded-instruction-model-termination-and-exact-regeneration",
-            )
-            .replace(
-                "compact-direct-elf-encoder-and-adapters-trusted",
-                "compact-direct-elf-core-model-verified-source-region-and-adapters-trusted",
-            );
-    }
-    if matches!(profile, Profile::StackMachine) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-stack-machine-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-core-model-verified-source-region-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::StackMachine => (
+                "niyam-stack-machine-v2",
                 "decoded-stack-model-memory-safety-and-exact-regeneration",
-            )
-            .replace(
-                "compact-direct-elf-encoder-and-adapters-trusted",
-                "compact-direct-elf-stack-core-model-verified-source-region-and-adapters-trusted",
-            );
-    }
-    if matches!(profile, Profile::FrameMachine) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-frame-machine-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-stack-core-model-verified-source-region-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::FrameMachine => (
+                "niyam-frame-machine-v2",
                 "decoded-variable-frame-lease-and-memory-model-and-exact-regeneration",
-            )
-            .replace(
-                "compact-direct-elf-encoder-and-adapters-trusted",
-                "compact-direct-elf-frame-core-model-verified-source-region-and-adapters-trusted",
-            );
-    }
-    if matches!(profile, Profile::HeapMachine) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-heap-machine-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-frame-core-model-verified-source-region-and-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::HeapMachine => (
+                "niyam-heap-machine-v2",
                 "decoded-heap-abi-block-ownership-model-and-exact-regeneration",
-            )
-            .replace(
-                "compact-direct-elf-encoder-and-adapters-trusted",
-                "compact-direct-elf-heap-contract-model-source-region-kernel-adapters-trusted",
-            );
-    }
-    if matches!(profile, Profile::NativeStream) {
-        text = text
-            .replace("niyam-input-loop-v1", "niyam-native-stream-v1")
-            .replace(
-                "abstract-bounded-loop-and-exact-regeneration",
+                "compact-direct-elf-heap-contract-model-source-region-kernel-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+            Self::NativeStream => (
+                "niyam-native-stream-v2",
                 "decoded-register-stream-model-and-exact-regeneration",
-            )
-            .replace(
-                "compact-direct-elf-encoder-and-adapters-trusted",
-                "compact-direct-elf-stream-core-model-source-cpu-adapters-trusted",
-            );
+                "compact-direct-elf-stream-core-model-source-cpu-decimal-adapters-decoded-block-model-abi-trusted",
+            ),
+        }
     }
-    // v2 adds an independent proof of the common adapters. Older bundles
-    // omit io.lean and must be rebuilt rather than silently downgraded.
-    text = text.replace("-v1\n", "-v2\n").replace(
-        "adapters-trusted",
-        "decimal-adapters-decoded-block-model-abi-trusted",
+
+    /// Return the published bundle directory prefix for `build_files`.
+    ///
+    /// Topic: input-loop bundle verification
+    fn stage_prefix(self) -> &'static str {
+        match self {
+            Self::Bounded => "input-loop-build",
+            Self::Custom => "custom-loop-build",
+            Self::Pair => "pair-loop-build",
+            Self::While => "while-loop-build",
+            Self::WhileMachine => "while-machine-build",
+            Self::StackMachine => "stack-machine-build",
+            Self::FrameMachine => "frame-machine-build",
+            Self::HeapMachine => "heap-machine-build",
+            Self::NativeStream => "stream-machine-build",
+        }
+    }
+}
+
+/// Format the canonical v2 bundle manifest recording profile metadata, binary
+/// size budget, and SHA-256 digests for all five bundle artifacts.
+///
+/// Topic: input-loop bundle verification
+fn manifest(dir: &Path, len: usize, budget: u64, profile: Profile) -> Result<String> {
+    let (header, verification, backend) = profile.manifest_fields();
+    let mut text = format!(
+        "{header}\nverification={verification}\nbackend={backend}\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={len}\nbudget={budget}\nio=independent-decoded-parser-printer-block-model\n"
     );
-    text.push_str("io=independent-decoded-parser-printer-block-model\n");
     for name in [
         "program.nym",
         "loop.lean",
@@ -200,6 +189,28 @@ pub fn build_stream(proof: &CheckedNativeStream, budget: u64) -> Result<PathBuf>
     let text = proof.certify(image.get(core).ok_or("E_STREAM_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::NativeStream)
 }
+/// Write the staged executable `program`, set owner-executable permissions on
+/// Unix, and verify readback bytes match `image` exactly; called by `build_files`.
+///
+/// Topic: input-loop bundle verification
+fn stage_executable(dir: &Path, image: &[u8]) -> Result<()> {
+    let executable = dir.join("program");
+    fs::write(&executable, image)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700))?;
+    }
+    if tiny::bytes(&executable)? != image {
+        return Err("E_NATIVE_BYTES: staged loop image differs".into());
+    }
+    Ok(())
+}
+
+/// Certify binary size and IO1 compact adapters, stage all verified bundle
+/// artifacts atomically, and publish the finished bundle directory.
+///
+/// Topic: input-loop bundle verification
 fn build_files(
     source: &str,
     text: &str,
@@ -217,40 +228,16 @@ fn build_files(
     fs::write(dir.join("loop.lean"), text)?;
     fs::write(dir.join("io.lean"), io)?;
     fs::write(dir.join("size.lean"), size)?;
-    let executable = dir.join("program");
-    fs::write(&executable, &image)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700))?;
-    }
-    if tiny::bytes(&executable)? != image {
-        return Err("E_NATIVE_BYTES: staged loop image differs".into());
-    }
+    stage_executable(dir, &image)?;
     fs::write(
         dir.join("manifest.txt"),
         manifest(dir, image.len(), budget, profile)?,
     )?;
-    let dest = root.join(
-        dir.file_name()
-            .ok_or("E_IO: missing stage name")?
-            .to_string_lossy()
-            .replacen(
-                ".loop-stage",
-                match profile {
-                    Profile::Bounded => "input-loop-build",
-                    Profile::Custom => "custom-loop-build",
-                    Profile::Pair => "pair-loop-build",
-                    Profile::While => "while-loop-build",
-                    Profile::WhileMachine => "while-machine-build",
-                    Profile::StackMachine => "stack-machine-build",
-                    Profile::FrameMachine => "frame-machine-build",
-                    Profile::HeapMachine => "heap-machine-build",
-                    Profile::NativeStream => "stream-machine-build",
-                },
-                1,
-            ),
-    );
+    let stage_name = dir
+        .file_name()
+        .ok_or("E_IO: missing stage name")?
+        .to_string_lossy();
+    let dest = root.join(stage_name.replacen(".loop-stage", profile.stage_prefix(), 1));
     if dest.exists() {
         return Err("E_IO: bundle already exists".into());
     }
@@ -294,91 +281,184 @@ pub fn verify_pair(dir: &Path, budget: u64) -> Result<()> {
         Profile::Pair,
     )
 }
+/// Profile metadata passed to `verify_decoded_machine` for fail-closed bundle checks.
+///
+/// Topic: input-loop bundle verification
+struct MachineCheckSpec {
+    budget: u64,
+    profile: Profile,
+    bytes_err: &'static str,
+    core_err: &'static str,
+}
+
+/// Shared fail-closed verification helper for decoded machine-core profiles
+/// (`while`, `while-machine`, `stack-machine`, `frame-machine`, `heap-machine`,
+/// and `stream-machine`): compares exact regenerated executable bytes, certifies
+/// the actual core byte slice with pinned Lean, and verifies `io.lean`,
+/// `loop.lean`, `size.lean`, and `manifest.txt`.
+///
+/// Topic: input-loop bundle verification
+fn verify_decoded_machine<F>(
+    dir: &Path,
+    image: Vec<u8>,
+    core: std::ops::Range<usize>,
+    spec: MachineCheckSpec,
+    certify: F,
+) -> Result<()>
+where
+    F: FnOnce(&[u8]) -> std::result::Result<String, niyam_syntax::Diagnostic>,
+{
+    let actual = tiny::bytes(&dir.join("program"))?;
+    if actual != image {
+        return Err(spec.bytes_err.into());
+    }
+    let slice = actual.get(core).ok_or(spec.core_err)?;
+    let text = certify(slice)?;
+    verify_files(dir, &text, image, spec.budget, spec.profile)
+}
+
+/// Independently verify a `while` bundle by replaying source proof, core byte
+/// decode, IO1 adapters, size budget, and manifest digests.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_while(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_while(&source)?;
     let (image, core) = compact::while_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err("E_NATIVE_BYTES: while executable differs from regenerated bytes".into());
-    }
-    let text = proof.certify_core(actual.get(core).ok_or("E_WHILE_CORE: invalid core range")?)?;
-    verify_files(dir, &text, image, budget, Profile::While)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::While,
+            bytes_err: "E_NATIVE_BYTES: while executable differs from regenerated bytes",
+            core_err: "E_WHILE_CORE: invalid core range",
+        },
+        |slice| proof.certify_core(slice),
+    )
 }
+
+/// Independently verify an M8.4 `while-machine` bundle (instruction-step
+/// decode, exact regenerated ELF, IO1 adapters, and manifest); reused pattern
+/// for all decoded machine profiles including `verify_heap_machine`.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_while_machine(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_while(&source)?;
     let (image, core) = compact::while_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err(
-            "E_NATIVE_BYTES: while machine executable differs from regenerated bytes".into(),
-        );
-    }
-    let text =
-        proof.certify_machine(actual.get(core).ok_or("E_WHILE_CORE: invalid core range")?)?;
-    verify_files(dir, &text, image, budget, Profile::WhileMachine)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::WhileMachine,
+            bytes_err: "E_NATIVE_BYTES: while machine executable differs from regenerated bytes",
+            core_err: "E_WHILE_CORE: invalid core range",
+        },
+        |slice| proof.certify_machine(slice),
+    )
 }
+
+/// Independently verify an M8.5 `stack-machine` bundle via `verify_decoded_machine`.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_stack_machine(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_stack(&source)?;
     let (image, core) = compact::stack_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err(
-            "E_NATIVE_BYTES: stack machine executable differs from regenerated bytes".into(),
-        );
-    }
-    let text = proof.certify(actual.get(core).ok_or("E_STACK_CORE: invalid core range")?)?;
-    verify_files(dir, &text, image, budget, Profile::StackMachine)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::StackMachine,
+            bytes_err: "E_NATIVE_BYTES: stack machine executable differs from regenerated bytes",
+            core_err: "E_STACK_CORE: invalid core range",
+        },
+        |slice| proof.certify(slice),
+    )
 }
+
+/// Independently verify an M8.6 `frame-machine` bundle via `verify_decoded_machine`.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_frame_machine(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_frame(&source)?;
     let (image, core) = compact::frame_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err(
-            "E_NATIVE_BYTES: frame machine executable differs from regenerated bytes".into(),
-        );
-    }
-    let text = proof.certify(actual.get(core).ok_or("E_FRAME_CORE: invalid core range")?)?;
-    verify_files(dir, &text, image, budget, Profile::FrameMachine)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::FrameMachine,
+            bytes_err: "E_NATIVE_BYTES: frame machine executable differs from regenerated bytes",
+            core_err: "E_FRAME_CORE: invalid core range",
+        },
+        |slice| proof.certify(slice),
+    )
 }
+
+/// Independently verify an M8.7/M8.8 `heap-machine` bundle: replays M2
+/// ownership/cleanup (`proofs/Memory.lean`), M8.7/M8.8 heap bounds and
+/// machine-core decoding (`proofs/HeapMachine.lean`), IO1 decimal adapters
+/// (`proofs/NativeIO.lean`), exact regenerated ELF bytes, and manifest digests.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_heap_machine(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_heap(&source)?;
     let (image, core) = compact::heap_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err(
-            "E_NATIVE_BYTES: heap machine executable differs from regenerated bytes".into(),
-        );
-    }
-    let text = proof.certify(actual.get(core).ok_or("E_HEAP_CORE: invalid core range")?)?;
-    verify_files(dir, &text, image, budget, Profile::HeapMachine)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::HeapMachine,
+            bytes_err: "E_NATIVE_BYTES: heap machine executable differs from regenerated bytes",
+            core_err: "E_HEAP_CORE: invalid core range",
+        },
+        |slice| proof.certify(slice),
+    )
 }
+
+/// Independently verify an E3 `stream-machine` bundle via `verify_decoded_machine`.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_stream(dir: &Path, budget: u64) -> Result<()> {
     tiny::target()?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
     let proof = niyam_proof::check_native_stream(&source)?;
     let (image, core) = compact::stream_image(&proof)?;
-    let actual = tiny::bytes(&dir.join("program"))?;
-    if actual != image {
-        return Err("E_NATIVE_BYTES: stream executable differs from regenerated bytes".into());
-    }
-    let text = proof.certify(
-        actual
-            .get(core)
-            .ok_or("E_STREAM_CORE: invalid core range")?,
-    )?;
-    verify_files(dir, &text, image, budget, Profile::NativeStream)
+    verify_decoded_machine(
+        dir,
+        image,
+        core,
+        MachineCheckSpec {
+            budget,
+            profile: Profile::NativeStream,
+            bytes_err: "E_NATIVE_BYTES: stream executable differs from regenerated bytes",
+            core_err: "E_STREAM_CORE: invalid core range",
+        },
+        |slice| proof.certify(slice),
+    )
 }
+
+/// Compare regenerated executable bytes, IO1 adapter proof, profile certificate,
+/// binary size certificate, and bundle manifest against on-disk files.
+///
+/// Topic: input-loop bundle verification
 fn verify_files(
     dir: &Path,
     text: &str,
@@ -393,7 +473,7 @@ fn verify_files(
     let size = niyam_proof::check_binary_size(&actual, budget)?;
     let io = niyam_proof::check_compact_io(&actual)?;
     if read_source(&dir.join("io.lean"), 262_144)? != io
-        || read_source(&dir.join("loop.lean"), 262_144)? != text
+        || read_source(&dir.join("loop.lean"), 524_288)? != text
         || read_source(&dir.join("size.lean"), 4096)? != size
         || read_source(&dir.join("manifest.txt"), 4096)?
             != manifest(dir, actual.len(), budget, profile)?
