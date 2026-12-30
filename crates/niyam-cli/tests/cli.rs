@@ -49,6 +49,7 @@ fn division_by_zero_fails() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("E_DIV_ZERO"));
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and native Rust toolchain"]
 fn strict_native_build_and_tamper_rejection() {
@@ -212,6 +213,7 @@ fn tiny_fail_closed_without_lean() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn tiny_proof_budget_and_tamper_gate() {
@@ -315,6 +317,7 @@ fn runtime_missing_checker_fails_closed() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn runtime_differential_budget_and_replay() {
@@ -426,6 +429,7 @@ fn native_checked_without_lean_fails_closed() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn native_checked_profiles_and_replay() {
@@ -532,6 +536,7 @@ fn input_profile_fails_closed_without_lean() {
     assert!(output.stdout.is_empty());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn input_universal_native_and_replay() {
@@ -674,6 +679,7 @@ fn optimized_input_fails_closed_without_lean() {
     assert!(output.stdout.is_empty());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn optimized_input_eliminates_only_proven_guards() {
@@ -797,6 +803,7 @@ fn rewritten_input_fails_closed_without_lean() {
     assert!(out.stdout.is_empty());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn rewritten_input_preserves_behavior_and_rejects_tampering() {
@@ -937,6 +944,7 @@ fn compact_input_fails_closed_without_lean() {
     assert!(out.stdout.is_empty());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn compact_input_proof_replay_and_tamper_rejection() {
@@ -1040,6 +1048,7 @@ fn compact_input_proof_replay_and_tamper_rejection() {
     );
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn compact_input_nested_register_spill() {
@@ -2071,6 +2080,7 @@ fn native_stream_bundle_and_forged_hash_rejection() {
     assert_eq!(output.stdout, b"0\n");
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn ai_kernel_bundle_and_forged_hash_rejection() {
@@ -2150,6 +2160,7 @@ fn ai_kernel_bundle_and_forged_hash_rejection() {
     assert!(cli(&["ai-verify", name, "2048"]).status.success());
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn compact_io_bundle_replay_and_forged_proof_hash() {
@@ -2205,4 +2216,28 @@ fn compact_io_bundle_replay_and_forged_proof_hash() {
     std::fs::write(&io, proof).unwrap();
     std::fs::write(&manifest, recorded).unwrap();
     assert!(cli(&["verify-stack-machine", name, "512"]).status.success());
+}
+
+/// Checks that `niyam build` fails closed with `E_TARGET` on non-Linux x86-64 hosts
+/// without creating `target/niyam`, so unsupported targets cannot emit partial bundles.
+///
+/// Topic: tests
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[test]
+#[ignore = "requires pinned Lean via NIYAM_LEAN"]
+fn strict_native_build_fails_closed_on_non_linux_target() {
+    let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-non-linux").unwrap();
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/universal_add.nym"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .args(["build", example])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "expected non-Linux build to fail");
+    assert!(stderr.contains("E_TARGET"), "stderr: {stderr}");
+    assert!(!temp.path().join("target/niyam").exists());
 }
