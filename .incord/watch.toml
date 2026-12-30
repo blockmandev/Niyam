@@ -164,3 +164,11 @@ timeout_secs = 600
 
 # INSI ENABLED: insi: security secrets | insi: security dependencies and configuration | insi: rust strict lint
 # END INSI WATCH MODULE
+
+# Added by the engine: the template checks this project's stack runs that this file did not have yet.
+
+[[check]]
+name = "tests pass"
+command = "cargo test --workspace"
+every_minutes = 60
+timeout_secs = 1800
