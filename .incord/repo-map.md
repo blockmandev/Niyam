@@ -1,7 +1,7 @@
 # Repo Map — niyam
 
 - **Root:** `D:\Projects\niyam`
-- **Generated:** 2026-12-29T16:14:04.769149100+00:00
+- **Generated:** 2026-12-30T14:59:17.440503500+00:00
 
 ## Manifests
 
