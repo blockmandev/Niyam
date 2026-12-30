@@ -496,7 +496,10 @@ pub(super) fn prove_expr(
     cont: &ExprCont<'_>,
 ) -> Result<(), Diagnostic> {
     match &expr.kind {
-        IrExprKind::U64(n) => cont(state, prove_u64_const(*n, &state.venv_name), indent, out),
+        IrExprKind::U64(n) => {
+            let val = prove_u64_const(*n, &state.venv_name);
+            cont(state, val, indent, out)
+        }
         IrExprKind::Bool(b) => {
             let val = SymVal::Bool(SymBool {
                 term: b.to_string(),
