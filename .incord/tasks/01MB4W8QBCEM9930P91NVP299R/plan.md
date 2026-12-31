@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB4W8QBCEM9930P91NVP299R`
-- **Timestamps:** created `2026-12-31T01:43:39.229987100+00:00` · updated `2026-12-31T21:07:40.390423500+00:00`
+- **Timestamps:** created `2026-12-31T01:43:39.229987100+00:00` · updated `2026-12-31T21:35:48.447752900+00:00`
 
 ## Goal
 
@@ -15,4 +15,4 @@ Milestones m1 (M1, M2, M8) and m2 (r7 direct ELF64 backend and r9 E1-E6 executio
 
 ## Task Nodes
 
-- `task-1` [done] (task) Audit origin/main..HEAD pre-push readiness and CI parity · owner: `antigravity` · started: `2026-12-31T21:07:40.390423500+00:00` · completed: `2026-12-31T21:07:40.390423500+00:00`
+- `task-1` [done] (task) Audit origin/main..HEAD pre-push readiness and CI parity · owner: `antigravity` · started: `2026-12-31T21:35:48.447752900+00:00` · completed: `2026-12-31T21:35:48.447752900+00:00`

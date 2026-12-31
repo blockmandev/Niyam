@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB171364VWYD0R6P03JMQYMS`
-- **Timestamps:** created `2026-12-29T15:34:45.952495200+00:00` · updated `2026-12-31T21:07:40.743456600+00:00`
+- **Timestamps:** created `2026-12-29T15:34:45.952495200+00:00` · updated `2026-12-31T21:35:48.812343300+00:00`
 
 ## Goal
 
@@ -15,8 +15,8 @@ Onboarding documents are now integrated in the lead checkout, resolving the stal
 
 ## Task Nodes
 
-- `task-1` [failed] (task) Align shared contracts and cross-platform proof hygiene · owner: `antigravity` · updated: `2026-12-31T21:07:40.743456600+00:00`
-- `task-2` [done] (task) Complete M1 canonical typed IR, modular contract, and lowering · owner: `antigravity` · started: `2026-12-31T21:07:40.743456600+00:00` · completed: `2026-12-31T21:07:40.743456600+00:00`
-- `task-3` [done] (task) Complete M2 memory ownership, borrow, cleanup, and negative proofs · owner: `antigravity` · started: `2026-12-31T21:07:40.743456600+00:00` · completed: `2026-12-31T21:07:40.743456600+00:00`
-- `task-4` [done] (task) Complete M8 native control flow, resource gates, and certificate replay · owner: `antigravity` · started: `2026-12-31T21:07:40.743456600+00:00` · completed: `2026-12-31T21:07:40.743456600+00:00`
-- `task-5` [done] (task) Run full M1, M2, and M8 verification suite and audit trust gates · owner: `antigravity` · started: `2026-12-31T21:07:40.743456600+00:00` · completed: `2026-12-31T21:07:40.743456600+00:00`
+- `task-1` [failed] (task) Align shared contracts and cross-platform proof hygiene · owner: `antigravity` · updated: `2026-12-31T21:35:48.812343300+00:00`
+- `task-2` [done] (task) Complete M1 canonical typed IR, modular contract, and lowering · owner: `antigravity` · started: `2026-12-31T21:35:48.812343300+00:00` · completed: `2026-12-31T21:35:48.812343300+00:00`
+- `task-3` [done] (task) Complete M2 memory ownership, borrow, cleanup, and negative proofs · owner: `antigravity` · started: `2026-12-31T21:35:48.812343300+00:00` · completed: `2026-12-31T21:35:48.812343300+00:00`
+- `task-4` [done] (task) Complete M8 native control flow, resource gates, and certificate replay · owner: `antigravity` · started: `2026-12-31T21:35:48.812343300+00:00` · completed: `2026-12-31T21:35:48.812343300+00:00`
+- `task-5` [done] (task) Run full M1, M2, and M8 verification suite and audit trust gates · owner: `antigravity` · started: `2026-12-31T21:35:48.812343300+00:00` · completed: `2026-12-31T21:35:48.812343300+00:00`

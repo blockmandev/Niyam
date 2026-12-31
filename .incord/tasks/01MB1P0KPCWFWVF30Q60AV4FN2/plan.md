@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB1P0KPCWFWVF30Q60AV4FN2`
-- **Timestamps:** created `2026-12-29T19:56:38.600766600+00:00` · updated `2026-12-31T21:07:40.679096300+00:00`
+- **Timestamps:** created `2026-12-29T19:56:38.600766600+00:00` · updated `2026-12-31T21:35:48.698844200+00:00`
 
 ## Goal
 
@@ -15,8 +15,8 @@ Resumes the active m1 milestone (M1 core deterministic language, M2 mathematical
 
 ## Task Nodes
 
-- `task-1` [done] (task) Align shared contracts and cross-platform proof hygiene · owner: `antigravity` · started: `2026-12-31T21:07:40.679096300+00:00` · completed: `2026-12-31T21:07:40.679096300+00:00`
-- `task-2` [done] (task) Complete M1 canonical typed IR, modular contract, and lowering acceptance · owner: `antigravity` · started: `2026-12-31T21:07:40.679096300+00:00` · completed: `2026-12-31T21:07:40.679096300+00:00`
-- `task-3` [done] (task) Finish M2 mathematical memory ownership, borrow, cleanup, and negative cases · owner: `antigravity` · started: `2026-12-31T21:07:40.679096300+00:00` · completed: `2026-12-31T21:07:40.679096300+00:00`
-- `task-4` [done] (task) Finish M8 native control-flow, multiple mappings, indexing, and branching cleanup gates · owner: `antigravity` · started: `2026-12-31T21:07:40.679096300+00:00` · completed: `2026-12-31T21:07:40.679096300+00:00`
-- `task-5` [failed] (task) Verify combined M1 M2 M8 gates, audit trust boundaries, and synchronize handover · owner: `antigravity` · updated: `2026-12-31T21:07:40.679096300+00:00`
+- `task-1` [done] (task) Align shared contracts and cross-platform proof hygiene · owner: `antigravity` · started: `2026-12-31T21:35:48.698844200+00:00` · completed: `2026-12-31T21:35:48.698844200+00:00`
+- `task-2` [done] (task) Complete M1 canonical typed IR, modular contract, and lowering acceptance · owner: `antigravity` · started: `2026-12-31T21:35:48.698844200+00:00` · completed: `2026-12-31T21:35:48.698844200+00:00`
+- `task-3` [done] (task) Finish M2 mathematical memory ownership, borrow, cleanup, and negative cases · owner: `antigravity` · started: `2026-12-31T21:35:48.698844200+00:00` · completed: `2026-12-31T21:35:48.698844200+00:00`
+- `task-4` [done] (task) Finish M8 native control-flow, multiple mappings, indexing, and branching cleanup gates · owner: `antigravity` · started: `2026-12-31T21:35:48.698844200+00:00` · completed: `2026-12-31T21:35:48.698844200+00:00`
+- `task-5` [failed] (task) Verify combined M1 M2 M8 gates, audit trust boundaries, and synchronize handover · owner: `antigravity` · updated: `2026-12-31T21:35:48.698844200+00:00`
