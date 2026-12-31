@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB507GN8B0VMBNSY088X7QDJ`
-- **Timestamps:** created `2026-12-31T02:52:54.039269100+00:00` · updated `2026-12-31T21:35:48.373316400+00:00`
+- **Timestamps:** created `2026-12-31T02:52:54.039269100+00:00` · updated `2026-12-31T22:21:01.265219600+00:00`
 
 ## Goal
 
@@ -15,5 +15,5 @@ Milestones m1 (M1, M2, M8) and m2 (r7 and r9) are already implemented, verified 
 
 ## Task Nodes
 
-- `task-1` [done] (task) Restore pinned strict_reports axiom lines in validate_lean_output_policy and raise CI timeout · owner: `codex` · started: `2026-12-31T21:35:48.373316400+00:00` · completed: `2026-12-31T21:35:48.373316400+00:00`
-- `task-2` [in_review] (task) Restore pinned strict_reports axiom lines in validate_lean_output_policy and raise CI timeout · owner: `antigravity` · updated: `2026-12-31T21:35:48.373316400+00:00`
+- `task-1` [done] (task) Restore pinned strict_reports axiom lines in validate_lean_output_policy and raise CI timeout · owner: `codex` · started: `2026-12-31T22:21:01.265219600+00:00` · completed: `2026-12-31T22:21:01.265219600+00:00`
+- `task-2` [in_review] (task) Restore pinned strict_reports axiom lines in validate_lean_output_policy and raise CI timeout · owner: `antigravity` · updated: `2026-12-31T22:21:01.265219600+00:00`
