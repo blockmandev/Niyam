@@ -1151,7 +1151,7 @@ fn while_native_and_tamper() {
             .success()
     );
     let exe = tmp.path().join(&bundle).join("program");
-    let flat_cases: Vec<(u64, u64)> = [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
+    let flat_cases: Vec<(u64, u64)> = [0u64, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
         .into_iter()
         .map(|n| (n, n.div_ceil(3)))
         .collect();
@@ -1209,7 +1209,7 @@ fn while_machine_native_and_tamper() {
             .success()
     );
     let exe = tmp.path().join(&bundle).join("program");
-    let flat_cases: Vec<(u64, u64)> = [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
+    let flat_cases: Vec<(u64, u64)> = [0u64, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
         .into_iter()
         .map(|n| (n, n.div_ceil(3)))
         .collect();
