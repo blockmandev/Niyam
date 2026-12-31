@@ -8,8 +8,8 @@
   "lead_account": null,
   "lead_session_id": "session-5",
   "orchestrator_run_id": "01MB1P0KPCWFWVF30Q60AV4FN2",
-  "stage": "implement",
-  "status": "active",
+  "stage": "done",
+  "status": "done",
   "active_agent": null,
   "active_account": null,
   "last_implementer_agent": null,
@@ -109,5 +109,5 @@
   "latest_review_passed": false,
   "stop_reason": null,
   "created_at": "2026-12-29T19:56:38.600766600+00:00",
-  "updated_at": "2026-12-29T19:56:38.600766600+00:00"
+  "updated_at": "2026-12-30T22:13:43.367212100+00:00"
 }

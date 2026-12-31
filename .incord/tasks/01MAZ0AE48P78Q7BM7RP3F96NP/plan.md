@@ -1,9 +1,9 @@
 # Niyam core verification (`01MAZ0AE48P78Q7BM7RP3F96NP`)
 
-- **Stage:** `implement` · **Status:** `active`
+- **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MAZ0AE48P78Q7BM7RP3F96NP`
-- **Timestamps:** created `2026-12-28T18:59:03.056973800+00:00` · updated `2026-12-28T18:59:03.056973800+00:00`
+- **Timestamps:** created `2026-12-28T18:59:03.056973800+00:00` · updated `2026-12-30T22:13:44.332759800+00:00`
 
 ## Goal
 

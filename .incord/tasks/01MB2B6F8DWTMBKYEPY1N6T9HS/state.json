@@ -8,8 +8,8 @@
   "lead_account": null,
   "lead_session_id": "session-5",
   "orchestrator_run_id": "01MB2B6F8DWTMBKYEPY1N6T9HS",
-  "stage": "implement",
-  "status": "active",
+  "stage": "done",
+  "status": "done",
   "active_agent": null,
   "active_account": null,
   "last_implementer_agent": "watchman/orch-01MB2B6F8DWTMBKYEPY1N6T9HS/01MB2B6F8D7F977C7X1KSF672X",
@@ -77,5 +77,5 @@
   "latest_review_passed": false,
   "stop_reason": null,
   "created_at": "2026-12-30T02:06:50.742863900+00:00",
-  "updated_at": "2026-12-30T02:48:13.128758400+00:00"
+  "updated_at": "2026-12-30T22:13:42.423422300+00:00"
 }
