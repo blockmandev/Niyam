@@ -6,6 +6,7 @@
 - Running checks: workspace baseline and proof replay
 - Assurance boundary: what each proof or check establishes
 - Track acceptance gates: entry, proof, negative and TCB boundaries for r7, r9 and r10
+- Portable m2 verification snapshot (30 December 2026): host baseline, Lean proofs and P1 parity evidence
 
 ## Provisioning
 
@@ -53,3 +54,13 @@ Exact entry criteria, Lean proof obligations, negative test cases, and trusted c
 | r10 (AI1–AI10+ synthetic ternary inference) | M1/M2/M8 complete for internal selection; r7 and r9 complete before execution. | `proofs/TernaryKernel.lean`, `proofs/TernaryModel.lean`, `proofs/TernaryParallel.lean`, `proofs/TernarySession.lean`, `proofs/TernaryTransformer.lean`, `proofs/TernaryTune.lean`, `proofs/Pack5SIMD.lean`, `proofs/Pack5Blocked.lean`, and `proofs/SparseTernary.lean` with pinned per-file axiom reports and unpacked integer matvec oracle parity. | Host Rust wrappers and AVX2/SIMD intrinsics, x86/AVX2 ISA semantics, OS scheduler/allocator, `f32` rounding, INT8 quantization error, and unauthenticated checkpoint provenance. Experimental synthetic inference only — not production trained-model serving. |
 
 No track may claim machine-code verification or production trained-model serving without the corresponding connecting proof and independent reproduction evidence.
+
+## Portable m2 verification snapshot (30 December 2026)
+
+On Windows x86-64 (`rustc 1.101.0`, `cargo 1.101.0`, pinned Lean `4.19.0` commit `6caaee842e94` via `NIYAM_LEAN`):
+
+- Workspace baseline: `cargo fmt --all -- --check` (exit 0), `cargo clippy --workspace --all-targets -- -D warnings` (exit 0), `cargo test --workspace --locked` (exit 0; 110 passed, 0 failed, 42 ignored across all 6 crates including `scalability` and `r7_direct_elf`; zero m1 regressions).
+- m2 CLI gates: 6/7 portable gates passed (`tiny_proof_budget_and_tamper_gate` 176.72s, `native_checked_profiles_and_replay` 493.72s, `compact_input_proof_replay_and_tamper_rejection` 112.05s, `compact_io_bundle_replay_and_forged_proof_hash` 41.97s, `execution_graph_and_stream_commands` 0.41s, `compiler_dag_source_bound_cli` 18.31s), plus portable r9 certificate/bundle gates (`r9_certificates_replay_all_four_models` and `native_stream_portable_bundle_replay_and_tamper`); `native_stream_bundle_and_forged_hash_rejection` is `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]` gated and recorded as `SKIP_HOST_CAPABILITY` on Windows.
+- Lean `4.19.0`: all 3 m1 models (`Core.lean` 13, `Memory.lean` 151, `HeapMachine.lean` 70), all 7 r7 models (100% axiom-free: `RuntimeModel` 14, `NativeModel` 34, `InputModel` 17, `InputOptimizeModel` 40, `InputRewriteModel` 55, `InputCompactModel` 65, `NativeIO` 33), and all 4 r9 models (`ExecutionGraph` 33 axiom-free + 20 `[propext]`-only, `CompilerDagModel` 48 axiom-free, `NativeStream` 50 axiom-free, `OptimizationLaws` 29 axiom-free) exited 0 and matched every `.github/workflows/ci.yml` grep policy.
+- Standalone r9 P1 harness (`benchmarks/r9-scalability-p1.rs` + `benchmarks/r9_scalability_p1/`): `rustc --edition 2021 -O -D warnings --test` passed 9/9 (1.43s) and `--parity-only` passed `PARITY_GATE_OK stream=22 dag=36 opt=8 dist=8 negative_rejected=9`. Raw artifacts live in `benchmarks/r9-scalability-p1-{samples.tsv,summary.csv,report.json}`.
+- Linux-native ELF execution and pinned hardware PMU/`/proc` RSS telemetry remain required on the managed Linux x86-64 runner before final native promotion. See [ROADMAP.md](ROADMAP.md#verified-m2-verification-evidence-30-december-2026) and [review/verification.md](review/verification.md).

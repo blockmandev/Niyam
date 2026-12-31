@@ -1133,3 +1133,113 @@ fn m8_8_loop_elf_positive_and_io_tamper() {
 fn m8_8_loop_elf_core_tamper() {
     assert_m8_8_core_tamper("multi-loop", MULTI_LOOP_SRC);
 }
+
+/// Verify compact input direct-ELF64 images (`input_add` and nested register
+/// spill `(x + 1) * (x + 2)`) pass independent ELF64 layout checks, rebuild
+/// deterministically, produce exact outputs on valid inputs, and fail closed
+/// with exit code 2 on malformed, overflowing, empty, missing, and
+/// out-of-precondition decimal `argv` inputs on all host platforms.
+///
+/// Topic: tests
+#[test]
+fn portable_compact_input_argv_and_spill_parity() {
+    let add_src = include_str!("../../../../examples/input_add.nym");
+    let add_proof = niyam_proof::prepare_compact_input(add_src).unwrap();
+    let add_elf = image(&add_proof).unwrap();
+    assert_eq!(add_elf.len(), 333);
+    assert_eq!(add_elf, image(&add_proof).unwrap());
+    niyam_proof::validate_direct_elf64(&add_elf, 333).unwrap();
+    for (arg, expected) in [
+        ("0", "1\n"),
+        ("41", "42\n"),
+        ("18446744073709551614", "18446744073709551615\n"),
+    ] {
+        let res = simulate_compact_elf(&add_elf, Some(arg), FaultPlan::default());
+        assert_eq!(res.exit_code, 0, "add arg={arg}");
+        assert_eq!(res.stdout, expected.as_bytes());
+    }
+    for bad in [
+        None,
+        Some(""),
+        Some("-1"),
+        Some("1x"),
+        Some(" 42"),
+        Some("18446744073709551615"),
+        Some("18446744073709551616"),
+        Some("99999999999999999999"),
+        Some("000000000000000000001"),
+    ] {
+        let res = simulate_compact_elf(&add_elf, bad, FaultPlan::default());
+        assert_eq!(res.exit_code, 2, "expected exit(2) for bad argv {bad:?}");
+        assert!(res.stdout.is_empty(), "unexpected stdout for {bad:?}");
+    }
+
+    let spill_src = "fn main(x: U64) -> U64 requires x <= 100 { (x + 1) * (x + 2) }";
+    let spill_proof = niyam_proof::prepare_compact_input(spill_src).unwrap();
+    let spill_elf = image(&spill_proof).unwrap();
+    niyam_proof::validate_direct_elf64(&spill_elf, 512).unwrap();
+    assert_eq!(spill_elf, image(&spill_proof).unwrap());
+    for x in [0u64, 41, 100] {
+        let res = simulate_compact_elf(&spill_elf, Some(&x.to_string()), FaultPlan::default());
+        assert_eq!(res.exit_code, 0, "spill x={x}");
+        assert_eq!(res.stdout, format!("{}\n", (x + 1) * (x + 2)).as_bytes());
+    }
+    let bad_spill = simulate_compact_elf(&spill_elf, Some("101"), FaultPlan::default());
+    assert_eq!(bad_spill.exit_code, 2);
+    assert!(bad_spill.stdout.is_empty());
+}
+
+/// Verify `CheckedCompactInput::certify_bytes` accepts exact compact ELF64
+/// images (including nested register spills) and rejects mutated guard bounds,
+/// mutated body instructions, and mutated ELF headers fail-closed under pinned Lean.
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn compact_input_certify_bytes_rejects_mutated_guard_and_body() {
+    let add_src = include_str!("../../../../examples/input_add.nym");
+    let add_proof = niyam_proof::prepare_compact_input(add_src).unwrap();
+    let add_elf = image(&add_proof).unwrap();
+    let cert = add_proof.certify_bytes(&add_elf).unwrap();
+    assert!(cert.contains("theorem compact_bytes_exact"));
+    assert!(cert.contains("theorem compact_machine_ok"));
+
+    // Mutate guard immediate (offset 253..257 is `48 83 f8 ff`: cmp rax, -1).
+    let mut bad_guard = add_elf.clone();
+    assert_eq!(&bad_guard[253..257], &[0x48, 0x83, 0xf8, 0xff]);
+    bad_guard[256] = 0xfe;
+    assert_eq!(
+        add_proof.certify_bytes(&bad_guard).unwrap_err().code,
+        "E_PROOF_REJECTED"
+    );
+
+    // Mutate body immediate (`48 83 c0 01`: add rax, 1 -> add rax, 2).
+    let body_pos = add_elf[253..add_elf.len() - 64]
+        .windows(4)
+        .position(|w| w == [0x48, 0x83, 0xc0, 0x01])
+        .unwrap()
+        + 253;
+    let mut bad_body = add_elf.clone();
+    bad_body[body_pos + 3] = 0x02;
+    assert_eq!(
+        add_proof.certify_bytes(&bad_body).unwrap_err().code,
+        "E_PROOF_REJECTED"
+    );
+
+    // Mutate ELF machine type (EM_X86_64 -> ARM).
+    let mut bad_hdr = add_elf.clone();
+    bad_hdr[18] = 40;
+    assert_eq!(
+        add_proof.certify_bytes(&bad_hdr).unwrap_err().code,
+        "E_ELF_LAYOUT"
+    );
+
+    // Nested register-spill expression certifies cleanly too.
+    let spill_proof = niyam_proof::prepare_compact_input(
+        "fn main(x: U64) -> U64 requires x <= 100 { (x + 1) * (x + 2) }",
+    )
+    .unwrap();
+    let spill_elf = image(&spill_proof).unwrap();
+    let spill_cert = spill_proof.certify_bytes(&spill_elf).unwrap();
+    assert!(spill_cert.contains("theorem compact_machine_ok"));
+}

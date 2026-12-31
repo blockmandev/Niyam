@@ -11,6 +11,9 @@ parallel Niyam executable.
 
 ```sh
 cargo run --release --locked -p niyam-cli -- dag-run examples/execution_diamond.nydag
+cargo run --release --locked -p niyam-cli -- dag-run examples/execution_diamond.nydag 4
+cargo run --release --locked -p niyam-cli -- stream-partition 1 1000000000 9999 8
+NIYAM_LEAN=/path/to/lean cargo run --release --locked -p niyam-cli -- r9-certify exec-graph
 ```
 
 The .nydag format is intentionally narrow: a node count (1–100,000), exactly

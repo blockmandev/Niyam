@@ -67,7 +67,9 @@ machine multiplication can be faster. Benchmark before selecting.
 ## Active checked-word rewrite proofs and bounded E5 scope
 
 `proofs/OptimizationLaws.lean` is checked strictly axiom-free under pinned Lean
-4.19.0 (zero `sorry`, zero `admit`, zero axioms across all 29 named theorems):
+4.19.0 (zero `sorry`, zero `admit`, zero axioms across all 29 named theorems),
+and `niyam r9-certify opt` replays the bounded `NiyamActiveOptimization`
+certificate envelope:
 
 - `NiyamOptimizationLaws` (3 axiom-free theorems): `reduce_append`,
   `add_mul_exact`, and `complement_product`.

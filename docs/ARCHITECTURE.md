@@ -11,6 +11,8 @@ The CLI coordinates syntax, typed core validation, reference evaluation, proof c
 
 The [root architecture](../ARCHITECTURE.md) describes the compiler pipeline and target design. See [proof models](../proofs/README.md), [native verification](../NATIVE_VERIFICATION.md) and the [security model](../SECURITY_MODEL.md) for the checked boundaries.
 
+For `m2` (`r7` and `r9`), `crates/niyam-proof/src/elf64.rs` adds shared safe-Rust ELF64 header, segment, `PT_GNU_STACK`, and byte-budget validation (`validate_direct_elf64`), paired with axiom-free Lean both-branch lowering correspondence theorems in `proofs/Native.lean` and `proofs/InputCompact.lean`. Execution and scalability certificates (`proofs/ExecutionGraph.lean`, `proofs/CompilerDag.lean`, `proofs/NativeStream.lean`, `proofs/OptimizationLaws.lean`) pair with the modular zero-unsafe standalone P1 harness in `benchmarks/r9-scalability-p1.rs` and `benchmarks/r9_scalability_p1/`. Linux loader, syscall ABI, host Rust thread scheduling, and unlowered transforms remain explicitly in the TCB.
+
 ## Layout
 Generated from `.incord/layout.toml` by `inmem layout render --write`. Do not edit it by hand: change the layout file, get it approved, and render again.
 

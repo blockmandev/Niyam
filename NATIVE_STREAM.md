@@ -15,8 +15,9 @@ fn main(n: U64) -> U64
 }
 ```
 
-Use `niyam build-stream-machine examples/native_stream.nym 512` and
-`niyam verify-stream-machine <bundle> 512`. The artifact's sole
+Use `niyam build-stream-machine examples/native_stream.nym 512`,
+`niyam verify-stream-machine <bundle> 512`, and `niyam r9-certify stream`
+(to replay the bounded `NiyamScalableStream` envelope against pinned Lean). The artifact's sole
 argument is an unsigned decimal integer; output is an unsigned
 decimal followed by newline. A value outside its contract exits 2.
 The divisor must be a positive source literal; the input bound L must

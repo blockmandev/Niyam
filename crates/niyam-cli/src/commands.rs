@@ -27,7 +27,7 @@ const TINY_USAGE: &str = "E_USAGE: niyam build-tiny <file> <max-bytes> | verify-
 /// Top-level CLI usage banner returned when no subcommand matches with valid arity.
 ///
 /// Topic: CLI command dispatch
-const ALL_USAGE: &str = "E_USAGE: niyam ai-build <source> <max-bytes> | ai-verify <bundle> <max-bytes> | ai-reference <source> | build-stream-machine <file> <max-bytes> | verify-stream-machine <bundle> <max-bytes> | dag-check <file.nym> | dag-eval <file.nym> [scalar args...] | dag-run <file.nydag> | stream-square <lo> <hi> <divisor> <workers|symbolic|auto> | build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>";
+const ALL_USAGE: &str = "E_USAGE: niyam ai-build <source> <max-bytes> | ai-verify <bundle> <max-bytes> | ai-reference <source> | build-stream-machine <file> <max-bytes> | verify-stream-machine <bundle> <max-bytes> | dag-check <file.nym> | dag-eval <file.nym> [scalar args...] | dag-run <file.nydag> [workers] | stream-square <lo> <hi> <divisor> <workers|symbolic|auto> | stream-partition <lo> <hi> <divisor> <partitions> | r9-certify <exec-graph|dag|stream|opt> | build-heap-machine <file> <max-bytes> | verify-heap-machine <bundle> <max-bytes> | build-frame-machine <file> <max-bytes> | verify-frame-machine <bundle> <max-bytes> | build-stack-machine <file> <max-bytes> | verify-stack-machine <bundle> <max-bytes> | build-while-machine <file> <max-bytes> | verify-while-machine <bundle> <max-bytes> | build-while <file> <max-bytes> | verify-while <bundle> <max-bytes> | build-pair-loop <file> <max-bytes> | verify-pair-loop <bundle> <max-bytes> | build-custom-loop <file> <max-bytes> | verify-custom-loop <bundle> <max-bytes> | build-input-loop <file> <max-bytes> | verify-input-loop <bundle> <max-bytes> | eval <file> | check <file> | build <file> | run <file> | verify <bundle> | memory-check <file> | build-input <file> <max-bytes> | verify-input <bundle> <max-bytes> | build-input-opt <file> <max-bytes> | verify-input-opt <bundle> <max-bytes> | build-input-rewrite <file> <max-bytes> | verify-input-rewrite <bundle> <max-bytes> | build-input-compact <file> <max-bytes> | verify-input-compact <bundle> <max-bytes> | build-tiny <file> <max-bytes> | verify-tiny <bundle> <max-bytes> | build-runtime <file> <max-bytes> | verify-runtime <bundle> <max-bytes> | build-native-checked <file> <max-bytes> | verify-native-checked <bundle> <max-bytes>";
 
 /// Declarative descriptor for a paired `<build-*> / <verify-*> <path> <max-bytes>` command.
 ///
@@ -179,12 +179,12 @@ const BUNDLE_SPECS: &[BundleSpec] = &[
         build_cmd: "build-input-compact",
         verify_cmd: "verify-input-compact",
         usage: INPUT_USAGE,
-        build_msg: "PASS: universal source, rewrite, selected abstract word plan and size proofs; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted",
-        verify_msg: "PASS: universal source, rewrite, selected abstract word plan and size proofs; exact regenerated compact ELF; encoder and admission guards trusted; decoded decimal I/O, CPU/ABI trusted",
+        build_msg: "PASS: universal source, rewrite, selected plan, decoded guards/body, decoded decimal I/O, ELF64 layout and size proofs; CPU/kernel ABI trusted",
+        verify_msg: "PASS: universal source, rewrite, selected plan, decoded guards/body, decoded decimal I/O, ELF64 layout, size and exact regenerated compact ELF; CPU/kernel ABI trusted",
         print_size: true,
         build_fn: |path, budget| {
             let source = native::read_source(path, MAX_SOURCE_BYTES)?;
-            let proof = niyam_proof::check_compact_input(&source)?;
+            let proof = niyam_proof::prepare_compact_input(&source)?;
             input::build_compact(&proof, budget)
         },
         verify_fn: input::verify_compact,
@@ -294,6 +294,12 @@ pub(crate) fn dispatch(args: &[OsString]) -> CliResult<()> {
     if cmd == "stream-square" {
         return run_stream_square(args);
     }
+    if cmd == "stream-partition" {
+        return run_stream_partition(args);
+    }
+    if cmd == "r9-certify" {
+        return run_r9_certify(args);
+    }
     if try_bundle_command(cmd, args)? {
         return Ok(());
     }
@@ -322,19 +328,30 @@ fn run_ai(cmd: &str, args: &[OsString]) -> CliResult<()> {
     Ok(())
 }
 
-/// Execute `dag-check` or `dag-eval`; called by `dispatch`.
+/// Execute `dag-check` (with optional bounded E4 `<workers>`) or `dag-eval`;
+/// called by `dispatch`.
 ///
 /// Topic: CLI command dispatch
 fn run_dag(cmd: &str, args: &[OsString]) -> CliResult<()> {
     let checking = cmd == "dag-check";
-    if args.len() < 2 || (checking && args.len() != 2) {
+    if args.len() < 2 || (checking && !matches!(args.len(), 2 | 3)) {
         return Err(
-            "E_USAGE: niyam dag-check <file.nym> | dag-eval <file.nym> [scalar args...]".into(),
+            "E_USAGE: niyam dag-check <file.nym> [workers] | dag-eval <file.nym> [scalar args...]"
+                .into(),
         );
     }
     let source = native::read_source(Path::new(&args[1]), MAX_SOURCE_BYTES)?;
     if checking {
-        let plan = niyam_proof::check_compiler_dag(&source)?;
+        let plan = if args.len() == 3 {
+            let workers = usize::try_from(parse_u64_arg(&args[2])?)?;
+            niyam_proof::check_compiler_dag_parallel(
+                &source,
+                workers,
+                niyam_proof::MAX_WORKER_QUEUE,
+            )?
+        } else {
+            niyam_proof::check_compiler_dag(&source)?
+        };
         eprintln!(
             "PASS: exact stack-lowered typed DAG and independent Lean rank, type and fault-edge audit; source/stack lowering trusted"
         );
@@ -357,16 +374,22 @@ fn run_dag(cmd: &str, args: &[OsString]) -> CliResult<()> {
     Ok(())
 }
 
-/// Execute `dag-run` on a `.nydag` host execution graph; called by `dispatch`.
+/// Execute `dag-run` on a `.nydag` host execution graph sequentially or with
+/// bounded E4 parallel levels when `<workers>` is supplied; called by `dispatch`.
 ///
 /// Topic: CLI command dispatch
 fn run_dag_run(args: &[OsString]) -> CliResult<()> {
-    if args.len() != 2 {
-        return Err("E_USAGE: niyam dag-run <file.nydag>".into());
+    if !matches!(args.len(), 2 | 3) {
+        return Err("E_USAGE: niyam dag-run <file.nydag> [workers]".into());
     }
     let source = native::read_source(Path::new(&args[1]), 8 * 1024 * 1024)?;
     let graph = execution_graph::Graph::parse(&source)?;
-    let plan = graph.execute()?;
+    let plan = if args.len() == 3 {
+        let workers = usize::try_from(parse_u64_arg(&args[2])?)?;
+        graph.execute_parallel(workers, niyam_proof::MAX_WORKER_QUEUE)?
+    } else {
+        graph.execute()?
+    };
     eprintln!(
         "CHECKED: host DAG permutation and dependency replay; {} nodes, {} edges; not native proof-certified",
         plan.order.len(),
@@ -374,6 +397,78 @@ fn run_dag_run(args: &[OsString]) -> CliResult<()> {
     );
     for id in plan.order {
         println!("{id}\t{}\t{}", plan.levels[id], plan.values[id]);
+    }
+    Ok(())
+}
+
+/// Execute the E6 `stream-partition` bounded backpressure receipt-merge prototype
+/// verifying SHA-256 receipts and arrival-order independence; called by `dispatch`.
+///
+/// Topic: CLI command dispatch
+fn run_stream_partition(args: &[OsString]) -> CliResult<()> {
+    if args.len() != 5 {
+        return Err("E_USAGE: niyam stream-partition <lo> <hi> <divisor> <partitions>".into());
+    }
+    let (lo, hi, divisor) = (
+        parse_u64_arg(&args[1])?,
+        parse_u64_arg(&args[2])?,
+        parse_u64_arg(&args[3])?,
+    );
+    let partitions = usize::try_from(parse_u64_arg(&args[4])?)?;
+    let chan_depth = partitions.clamp(1, niyam_proof::MAX_CHANNEL_DEPTH);
+    let receipts =
+        execution_graph::build_partition_receipts(lo, hi, divisor, partitions, chan_depth)?;
+    let result = execution_graph::merge_partition_receipts(
+        &receipts,
+        lo,
+        hi,
+        divisor,
+        partitions,
+        chan_depth,
+        niyam_proof::MAX_RETRIES,
+    )?;
+    eprintln!(
+        "HOST PROTOTYPE: partitions={} tested={}; SHA-256 receipts verified; not native proof-certified",
+        result.workers, result.tested
+    );
+    match result.root {
+        Some(n) => println!("{}", n * n),
+        None => println!("none"),
+    }
+    Ok(())
+}
+
+/// Replay bounded r9 Lean 4 certificates against `ExecutionGraph.lean`,
+/// `CompilerDag.lean`, `NativeStream.lean`, or `OptimizationLaws.lean` under
+/// checksum-pinned `NIYAM_LEAN`; called by `dispatch`.
+///
+/// Topic: CLI command dispatch
+fn run_r9_certify(args: &[OsString]) -> CliResult<()> {
+    if args.len() != 2 {
+        return Err("E_USAGE: niyam r9-certify <exec-graph|dag|stream|opt>".into());
+    }
+    let target = args[1].to_str().ok_or("E_USAGE: invalid UTF-8")?;
+    match target {
+        "exec-graph" => {
+            let cfg = niyam_proof::ExecBounds::for_distributed_stream(8, 1024, 16, 2);
+            niyam_proof::verify_execution_graph_certificate(&cfg)?;
+            println!("PASS: ExecutionGraph.lean restricted propext-only certificate verified");
+        }
+        "dag" => {
+            niyam_proof::verify_scalable_dag_certificate(11, 3, 4)?;
+            println!("PASS: CompilerDag.lean axiom-free NiyamScalableDag certificate verified");
+        }
+        "stream" => {
+            niyam_proof::verify_scalable_stream_certificate(1_000_000_000, 9999, 8)?;
+            println!("PASS: NativeStream.lean axiom-free NiyamScalableStream certificate verified");
+        }
+        "opt" => {
+            niyam_proof::verify_optimization_certificate(16, 8, 8, 4)?;
+            println!(
+                "PASS: OptimizationLaws.lean axiom-free NiyamActiveOptimization certificate verified"
+            );
+        }
+        _ => return Err("E_USAGE: niyam r9-certify <exec-graph|dag|stream|opt>".into()),
     }
     Ok(())
 }
@@ -628,5 +723,31 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("E_STREAM"), "unexpected err: {err}");
+    }
+
+    /// Verify `run_stream_partition` and `run_r9_certify` validate arguments
+    /// and fail closed on invalid partition counts or targets.
+    ///
+    /// Topic: tests
+    #[test]
+    fn run_stream_partition_and_r9_certify_validate_inputs() {
+        assert!(
+            run_stream_partition(&os_args(&["stream-partition", "1", "50000", "9999", "8"]))
+                .is_ok()
+        );
+        assert!(
+            run_stream_partition(&os_args(&["stream-partition", "1", "50000", "9999", "0"]))
+                .is_err()
+        );
+        assert!(
+            run_stream_partition(&os_args(&["stream-partition", "1", "50000", "9999", "65"]))
+                .is_err()
+        );
+        assert!(
+            run_r9_certify(&os_args(&["r9-certify", "unknown"]))
+                .unwrap_err()
+                .to_string()
+                .contains("E_USAGE")
+        );
     }
 }

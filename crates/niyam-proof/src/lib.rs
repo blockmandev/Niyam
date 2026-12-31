@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Universal modular contract and closed-main proof bridge over canonical typed IR.
 //! Lean independently checks canonical IR well-formedness, formal IR-to-core lowering
 //! correspondence, modular helper contracts, and closed-main concrete evaluation.
@@ -9,7 +10,11 @@ mod binary_size;
 pub use binary_size::check_binary_size;
 mod compiler_dag;
 mod custom_loop;
-pub use compiler_dag::{check_compiler_dag, execute_compiler_dag};
+pub use compiler_dag::{check_compiler_dag, check_compiler_dag_parallel, execute_compiler_dag};
+mod elf64;
+pub use elf64::{
+    DIRECT_ELF_ENTRY, ELF64_HEADER_SIZE, ELF64_PHDR_SIZE, Elf64Layout, validate_direct_elf64,
+};
 mod frame_machine;
 mod heap_machine;
 pub use heap_machine::{
@@ -30,13 +35,24 @@ mod memory;
 pub use input::{
     CheckedCompactInput, CheckedInput, CheckedOptimizedInput, CheckedRewrittenInput, CompactPlan,
     check_compact_input, check_input, check_optimized_input, check_rewritten_input,
+    prepare_compact_input,
 };
 mod native_bytes;
 mod native_io;
 mod native_stream;
+mod scalability;
 pub use native_bytes::check_native_bytes;
 pub use native_io::check_compact_io;
 pub use native_stream::{CheckedNativeStream, check_native_stream};
+pub use scalability::{
+    AUX_SHARED_BYTES, AUX_SLOT_BYTES, ExecBounds, MAX_AUX_STATE_BYTES, MAX_CHANNEL_DEPTH,
+    MAX_DAG_AST_VISITS, MAX_DAG_NODES, MAX_DAG_PARAMS, MAX_EDGES, MAX_EGRAPH_CLASSES,
+    MAX_EGRAPH_NODES, MAX_NODES, MAX_PARTITION_PAYLOAD_BYTES, MAX_PARTITIONS, MAX_RETRIES,
+    MAX_REWRITE_STEPS, MAX_TOTAL_PAYLOAD_BYTES, MAX_WORKER_QUEUE, MAX_WORKERS, OptExpr,
+    WORKER_STACK_BYTES, aux_state_bytes, verify_execution_graph_certificate,
+    verify_optimization_certificate, verify_scalable_dag_certificate,
+    verify_scalable_stream_certificate,
+};
 pub mod runtime;
 mod ternary;
 mod universal;
@@ -701,11 +717,71 @@ fn tool_output(path: &std::ffi::OsStr, args: &[&std::ffi::OsStr]) -> Result<Outp
 fn check_text(text: &str, lean: &std::ffi::OsStr) -> Result<(), Diagnostic> {
     check_reports(text, lean, &[AXIOM_REPORT])
 }
-/// Run the pinned Lean checker against canonical LF proof text and verify that
-/// every required theorem axiom report matches exactly.
+/// Check that one `#print axioms` output line satisfies the restricted
+/// `propext`-only policy for a named theorem (no `Classical.choice`,
+/// `Quot.sound`, `sorryAx`, `Lean.ofReduceBool`, or custom axioms).
 ///
 /// Topic: Lean checker invocation
-fn check_reports(text: &str, lean: &std::ffi::OsStr, reports: &[&str]) -> Result<(), Diagnostic> {
+fn satisfies_propext_only(stdout: &str, theorem: &str) -> bool {
+    let axiom_free = format!("'{theorem}' does not depend on any axioms");
+    let propext_only = format!("'{theorem}' depends on axioms: [propext]");
+    let prefix = format!("'{theorem}' depends on axioms:");
+    let mut matched = false;
+    for line in stdout.lines().map(str::trim) {
+        if line == axiom_free || line == propext_only {
+            matched = true;
+        } else if line.starts_with(&prefix) {
+            return false;
+        }
+    }
+    matched
+}
+/// Validate raw Lean checker output against strict axiom-free reports, the
+/// restricted `propext`-only theorem allowlist, and fail-closed `sorry` and
+/// unlisted-axiom guards.
+///
+/// Called by `check_reports_policy` and unit tests in
+/// `scalability::tests::propext_only_policy_rejects_disallowed_axioms`.
+/// Delegates per-theorem checks to `satisfies_propext_only`.
+///
+/// Topic: Lean checker invocation
+fn validate_lean_output_policy(
+    stdout: &str,
+    stderr: &str,
+    strict_reports: &[&str],
+    propext_theorems: &[&str],
+) -> bool {
+    if stdout.contains("declaration uses 'sorry'") || stderr.contains("declaration uses 'sorry'") {
+        return false;
+    }
+    let no_unlisted_axioms = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("depends on axioms:"))
+        .all(|line| {
+            propext_theorems
+                .iter()
+                .any(|thm| line == format!("'{thm}' depends on axioms: [propext]"))
+        });
+    let strict_ok = strict_reports
+        .iter()
+        .all(|report| stdout.lines().any(|line| line.trim() == *report));
+    let propext_ok = propext_theorems
+        .iter()
+        .all(|theorem| satisfies_propext_only(stdout, theorem));
+    no_unlisted_axioms && strict_ok && propext_ok
+}
+/// Run the pinned Lean checker against canonical LF proof text, enforcing exact
+/// axiom-free lines for `strict_reports`, the restricted `propext`-only policy
+/// for `propext_theorems`, and fail-closed `sorry`/unlisted-axiom checks.
+///
+/// Topic: Lean checker invocation
+fn check_reports_policy(
+    text: &str,
+    lean: &std::ffi::OsStr,
+    strict_reports: &[&str],
+    propext_theorems: &[&str],
+) -> Result<(), Diagnostic> {
     let dir = Scratch::create(&env::temp_dir(), "niyam-proof")
         .map_err(|e| err("E_PROOF_IO", e.to_string()))?;
     let version = tool_output(lean, &[std::ffi::OsStr::new("--version")])?;
@@ -724,21 +800,23 @@ fn check_reports(text: &str, lean: &std::ffi::OsStr, reports: &[&str]) -> Result
     fs::write(&file, canonical).map_err(|e| err("E_PROOF_IO", e.to_string()))?;
     let out = tool_output(lean, &[file.as_os_str()])?;
     let stdout = String::from_utf8_lossy(&out.stdout);
-    if !out.status.success()
-        || !reports
-            .iter()
-            .all(|report| stdout.lines().any(|line| line.trim() == *report))
-    {
-        let summary: String = format!("{stdout}\n{}", String::from_utf8_lossy(&out.stderr))
-            .chars()
-            .take(1200)
-            .collect();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let policy_ok = validate_lean_output_policy(&stdout, &stderr, strict_reports, propext_theorems);
+    if !out.status.success() || !policy_ok {
+        let summary: String = format!("{stdout}\n{stderr}").chars().take(1200).collect();
         return Err(err(
             "E_PROOF_REJECTED",
             format!("Lean rejected proof or axiom policy: {summary}"),
         ));
     }
     Ok(())
+}
+/// Run the pinned Lean checker against canonical LF proof text and verify that
+/// every required theorem axiom report matches strictly axiom-free output.
+///
+/// Topic: Lean checker invocation
+fn check_reports(text: &str, lean: &std::ffi::OsStr, reports: &[&str]) -> Result<(), Diagnostic> {
+    check_reports_policy(text, lean, reports, &[])
 }
 
 /// Constructed only after the independent Lean process accepts the exact generated

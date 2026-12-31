@@ -84,6 +84,20 @@ theorem stream_full_scan (n : Nat) (hn : n≤{l}) :
         check_reports(&text, &lean, &reports)?;
         Ok(text)
     }
+
+    /// Certify both the 73-byte single-worker native stream core and the
+    /// bounded `NiyamScalableStream` multi-worker/distributed envelope for
+    /// `workers` (`1..=64`).
+    ///
+    /// Topic: native-stream certificate generation
+    pub fn certify_scalable(&self, bytes: &[u8], workers: usize) -> Result<String, Diagnostic> {
+        let mut combined = self.certify(bytes)?;
+        let scalable =
+            super::verify_scalable_stream_certificate(self.limit, self.divisor, workers)?;
+        combined.push('\n');
+        combined.push_str(&scalable);
+        Ok(combined)
+    }
 }
 fn scope() -> Diagnostic {
     err(
@@ -191,6 +205,32 @@ mod tests {
         }
         assert!(prepare(include_str!("../../../examples/native_stream_full.nym")).is_ok());
         assert!(prepare(include_str!("../../../examples/native_stream_boundary.nym")).is_ok());
+    }
+
+    /// Verify `certify_scalable` rejects truncated core bytes and out-of-range
+    /// worker counts fail-closed before launching Lean.
+    ///
+    /// Topic: tests
+    #[test]
+    fn certify_scalable_rejects_bad_core_and_workers() {
+        let proof = prepare(GOOD).unwrap();
+        assert_eq!(
+            proof.certify_scalable(&[0u8; 72], 4).unwrap_err().code,
+            "E_STREAM_CORE"
+        );
+        // Zero/excess worker checks fail before Lean when testing the scalable envelope directly.
+        assert_eq!(
+            super::super::verify_scalable_stream_certificate(proof.limit(), proof.divisor(), 0)
+                .unwrap_err()
+                .code,
+            "E_EXEC_BOUNDS"
+        );
+        assert_eq!(
+            super::super::verify_scalable_stream_certificate(proof.limit(), proof.divisor(), 65)
+                .unwrap_err()
+                .code,
+            "E_EXEC_BOUNDS"
+        );
     }
     #[test]
     #[ignore = "requires pinned Lean"]

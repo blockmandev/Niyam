@@ -36,6 +36,27 @@ immediates and branches with a minimal native argv/U64/decimal I/O
 implementation. Actual instruction/register/spill semantics and native
 admission/ABI remain trusted. See INPUT_COMPACT.md.
 
+For `m2` (`r7` and `r9`, audited 30 December 2026), `crates/niyam-proof/src/elf64.rs`
+adds the shared safe-Rust ELF64 structural validator (`validate_direct_elf64`:
+magic, class, endianness, `ET_DYN`/`EM_X86_64`, entry point inside an executable
+non-writable `PT_LOAD`, declared file/memory extents, non-executable
+`PT_GNU_STACK`, and per-profile byte budgets), paired with axiom-free Lean `4.19.0`
+both-branch lowering correspondence theorems in `proofs/Native.lean`
+(`matchLower_corresponds`, `lower_branch_both_paths`, `check_lowered_program`,
+`div_agrees`, `rem_agrees`, `cmp_agrees`, `Steps.trans`) and
+`proofs/InputCompact.lean` (`failCC_agrees`, `CompactSteps.trans`,
+`compact_plan_corresponds`, `compact_guard_both_paths`,
+`compact_guards_both_paths`, `compact_program_corresponds`). Track `r9`
+certificates span `proofs/ExecutionGraph.lean` (pinned `propext`-only subset),
+`proofs/CompilerDag.lean`, `proofs/NativeStream.lean`, and
+`proofs/OptimizationLaws.lean` (all axiom-free), paired with the modular
+zero-unsafe standalone P1 harness in `benchmarks/r9-scalability-p1.rs` and
+`benchmarks/r9_scalability_p1/`. The Linux kernel ELF loader, syscall ABI, CPU
+ISA beyond modeled subsets, `argv`/`envp`, unmodeled wrapper setup/exit
+sequences, unproved Rust source lowering, host Rust `std::thread` scheduling,
+real-socket E6 network faults, and unlowered E4/E5 transforms remain explicitly
+in the TCB. See `docs/VERIFICATION.md` and `docs/SECURITY.md`.
+
 ## Pipeline
 
 1. CLI loads source, validated config and a versioned dependency lock (dependencies omitted in v0.1).

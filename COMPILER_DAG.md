@@ -8,8 +8,10 @@ optional concrete input/outcome replay. No new third-party Cargo dependencies.
 ```sh
 export NIYAM_LEAN=/path/to/lean
 cargo run --release --locked -p niyam-cli -- dag-check examples/compiler_dag.nym
+cargo run --release --locked -p niyam-cli -- dag-check examples/compiler_dag.nym 4
 cargo run --release --locked -p niyam-cli -- dag-eval examples/compiler_dag.nym 2 3 true
 cargo run --release --locked -p niyam-cli -- dag-eval examples/compiler_dag_closed.nym
+cargo run --release --locked -p niyam-cli -- r9-certify dag
 ```
 
 The example has U64 and Bool runtime parameters, immutable lets and an

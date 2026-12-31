@@ -123,8 +123,10 @@ fn manifest(dir: &Path, len: usize, budget: u64, profile: Profile) -> Result<Str
     Ok(text)
 }
 
+/// Build a portable bounded-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build(proof: &CheckedLoop, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     build_files(
         proof.source(),
         proof.text(),
@@ -133,8 +135,11 @@ pub fn build(proof: &CheckedLoop, budget: u64) -> Result<PathBuf> {
         Profile::Bounded,
     )
 }
+
+/// Build a portable custom-invariant-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_custom(proof: &CheckedCustomLoop, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     build_files(
         proof.source(),
         proof.text(),
@@ -143,8 +148,11 @@ pub fn build_custom(proof: &CheckedCustomLoop, budget: u64) -> Result<PathBuf> {
         Profile::Custom,
     )
 }
+
+/// Build a portable pair-conservation-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_pair(proof: &CheckedPairLoop, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     build_files(
         proof.source(),
         proof.text(),
@@ -153,38 +161,56 @@ pub fn build_pair(proof: &CheckedPairLoop, budget: u64) -> Result<PathBuf> {
         Profile::Pair,
     )
 }
+
+/// Build a portable `while` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_while(proof: &CheckedWhile, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::while_image(proof)?;
     let text = proof.certify_core(image.get(core).ok_or("E_WHILE_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::While)
 }
+
+/// Build a portable M8.4 `while-machine` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_while_machine(proof: &CheckedWhile, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::while_image(proof)?;
     let text = proof.certify_machine(image.get(core).ok_or("E_WHILE_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::WhileMachine)
 }
+
+/// Build a portable M8.5 `stack-machine` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_stack_machine(proof: &CheckedStack, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::stack_image(proof)?;
     let text = proof.certify(image.get(core).ok_or("E_STACK_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::StackMachine)
 }
+
+/// Build a portable M8.6 `frame-machine` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_frame_machine(proof: &CheckedFrame, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::frame_image(proof)?;
     let text = proof.certify(image.get(core).ok_or("E_FRAME_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::FrameMachine)
 }
+
+/// Build a portable M8.7/M8.8 `heap-machine` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_heap_machine(proof: &CheckedHeap, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::heap_image(proof)?;
     let text = proof.certify(image.get(core).ok_or("E_HEAP_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::HeapMachine)
 }
+
+/// Build a portable E3 `stream-machine` compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn build_stream(proof: &CheckedNativeStream, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
     let (image, core) = compact::stream_image(proof)?;
     let text = proof.certify(image.get(core).ok_or("E_STREAM_CORE: invalid core range")?)?;
     build_files(proof.source(), &text, image, budget, Profile::NativeStream)
@@ -218,13 +244,14 @@ fn build_files(
     budget: u64,
     profile: Profile,
 ) -> Result<PathBuf> {
+    niyam_proof::validate_direct_elf64(&image, budget)?;
     let size = niyam_proof::check_binary_size(&image, budget)?;
     let io = niyam_proof::check_compact_io(&image)?;
     let root = PathBuf::from("target/niyam");
     fs::create_dir_all(&root)?;
     let stage = Scratch::create(&root, ".loop-stage")?;
     let dir = stage.path();
-    fs::write(dir.join("program.nym"), source)?;
+    fs::write(dir.join("program.nym"), tiny::canonical_lf(source))?;
     fs::write(dir.join("loop.lean"), text)?;
     fs::write(dir.join("io.lean"), io)?;
     fs::write(dir.join("size.lean"), size)?;
@@ -245,9 +272,24 @@ fn build_files(
     Ok(dest)
 }
 
-pub fn verify(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
+/// Read `program.nym` and fail closed on CRLF endings after verifying the
+/// bundle manifest header version and canonical LF line endings.
+///
+/// Topic: input-loop bundle verification
+fn read_bundle_source(dir: &Path, profile: Profile) -> Result<String> {
+    let _ = tiny::check_manifest_header(dir, profile.manifest_fields().0)?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
+    if source.contains('\r') {
+        return Err("E_BUNDLE: program.nym must use canonical LF line endings".into());
+    }
+    Ok(source)
+}
+
+/// Independently verify a bounded-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
+pub fn verify(dir: &Path, budget: u64) -> Result<()> {
+    let source = read_bundle_source(dir, Profile::Bounded)?;
     let proof = niyam_proof::check_loop(&source)?;
     verify_files(
         dir,
@@ -257,9 +299,12 @@ pub fn verify(dir: &Path, budget: u64) -> Result<()> {
         Profile::Bounded,
     )
 }
+
+/// Independently verify a custom-invariant-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_custom(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::Custom)?;
     let proof = niyam_proof::check_custom_loop(&source)?;
     verify_files(
         dir,
@@ -269,9 +314,12 @@ pub fn verify_custom(dir: &Path, budget: u64) -> Result<()> {
         Profile::Custom,
     )
 }
+
+/// Independently verify a pair-conservation-loop compact direct-ELF bundle.
+///
+/// Topic: input-loop bundle verification
 pub fn verify_pair(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::Pair)?;
     let proof = niyam_proof::check_pair_loop(&source)?;
     verify_files(
         dir,
@@ -322,8 +370,7 @@ where
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_while(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::While)?;
     let proof = niyam_proof::check_while(&source)?;
     let (image, core) = compact::while_image(&proof)?;
     verify_decoded_machine(
@@ -346,8 +393,7 @@ pub fn verify_while(dir: &Path, budget: u64) -> Result<()> {
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_while_machine(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::WhileMachine)?;
     let proof = niyam_proof::check_while(&source)?;
     let (image, core) = compact::while_image(&proof)?;
     verify_decoded_machine(
@@ -368,8 +414,7 @@ pub fn verify_while_machine(dir: &Path, budget: u64) -> Result<()> {
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_stack_machine(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::StackMachine)?;
     let proof = niyam_proof::check_stack(&source)?;
     let (image, core) = compact::stack_image(&proof)?;
     verify_decoded_machine(
@@ -390,8 +435,7 @@ pub fn verify_stack_machine(dir: &Path, budget: u64) -> Result<()> {
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_frame_machine(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::FrameMachine)?;
     let proof = niyam_proof::check_frame(&source)?;
     let (image, core) = compact::frame_image(&proof)?;
     verify_decoded_machine(
@@ -415,8 +459,7 @@ pub fn verify_frame_machine(dir: &Path, budget: u64) -> Result<()> {
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_heap_machine(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::HeapMachine)?;
     let proof = niyam_proof::check_heap(&source)?;
     let (image, core) = compact::heap_image(&proof)?;
     verify_decoded_machine(
@@ -437,8 +480,7 @@ pub fn verify_heap_machine(dir: &Path, budget: u64) -> Result<()> {
 ///
 /// Topic: input-loop bundle verification
 pub fn verify_stream(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let source = read_source(&dir.join("program.nym"), 65_536)?;
+    let source = read_bundle_source(dir, Profile::NativeStream)?;
     let proof = niyam_proof::check_native_stream(&source)?;
     let (image, core) = compact::stream_image(&proof)?;
     verify_decoded_machine(
@@ -455,8 +497,9 @@ pub fn verify_stream(dir: &Path, budget: u64) -> Result<()> {
     )
 }
 
-/// Compare regenerated executable bytes, IO1 adapter proof, profile certificate,
-/// binary size certificate, and bundle manifest against on-disk files.
+/// Compare regenerated executable bytes, ELF64 layout invariants, IO1 adapter
+/// proof, profile certificate, binary size certificate, and bundle manifest
+/// against on-disk files.
 ///
 /// Topic: input-loop bundle verification
 fn verify_files(
@@ -466,17 +509,18 @@ fn verify_files(
     budget: u64,
     profile: Profile,
 ) -> Result<()> {
+    let recorded_manifest = tiny::check_manifest_header(dir, profile.manifest_fields().0)?;
     let actual = tiny::bytes(&dir.join("program"))?;
     if actual != expected {
         return Err("E_NATIVE_BYTES: loop executable differs from regenerated bytes".into());
     }
+    niyam_proof::validate_direct_elf64(&actual, budget)?;
     let size = niyam_proof::check_binary_size(&actual, budget)?;
     let io = niyam_proof::check_compact_io(&actual)?;
     if read_source(&dir.join("io.lean"), 262_144)? != io
         || read_source(&dir.join("loop.lean"), 524_288)? != text
         || read_source(&dir.join("size.lean"), 4096)? != size
-        || read_source(&dir.join("manifest.txt"), 4096)?
-            != manifest(dir, actual.len(), budget, profile)?
+        || recorded_manifest != manifest(dir, actual.len(), budget, profile)?
     {
         return Err("E_BUNDLE: loop proof, budget or manifest mismatch".into());
     }

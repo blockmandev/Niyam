@@ -291,9 +291,13 @@ pub fn build(proof: &CheckedProof) -> Result<PathBuf> {
 }
 
 /// Execute the freshly built native binary inside a verified bundle directory.
+/// Fails closed with `E_TARGET` on non-Linux x86-64 hosts.
 ///
 /// Topic: native bundle verification
 pub fn run(bundle: &Path) -> Result<()> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err("E_TARGET: executing Linux x86-64 binaries requires Linux x86-64".into());
+    }
     let status = Command::new(bundle.join("program"))
         .stdin(Stdio::null())
         .status()?;

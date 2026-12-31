@@ -639,7 +639,8 @@ Raw measurements: benchmarks/ternary-matvec-linux-x86_64.tsv.
 ## r9 (E1–E6) — portable P1 scalability benchmark and parity harness
 
 Standalone zero-unsafe (`#![forbid(unsafe_code)]`, zero external crate
-dependencies) P1 harness at [benchmarks/r9-scalability-p1.rs](benchmarks/r9-scalability-p1.rs).
+dependencies) P1 harness at [benchmarks/r9-scalability-p1.rs](benchmarks/r9-scalability-p1.rs)
+(with cohesive submodules under `benchmarks/r9_scalability_p1/`).
 It enforces the P1 protocol strictly:
 
 1. **Oracle-first parity and negative rejection gate (before any timing):**
@@ -675,41 +676,44 @@ It enforces the P1 protocol strictly:
 
 Host: Windows x86_64 (`Windows_NT`), `Intel64 Family 6 Model 167 Stepping 1`
 (12 logical cores, `sse2 sse4.2 avx avx2 avx512f`), `rustc 1.101.0`, commit
-`085951a10e13c182c618760c94baa2016917cbcc`. Pre-timing parity gate passed
-(`stream=22`, `dag=36`, `opt=8`, `dist=8`, `negative_rejected=9`). Warmup: `3`;
-measured samples per cell: `15` (240 checked timed executions total, `100%`
-parity verified).
+`9263e364408f798928c51c31734a5e2cd65c5986` (with persistent bounded-channel
+Kahn DAG worker pool and modular `benchmarks/r9_scalability_p1/` split).
+Pre-timing parity gate passed (`stream=22`, `dag=36`, `opt=8`, `dist=8`,
+`negative_rejected=9`). Warmup: `3`; measured samples per cell: `15` (240
+checked timed executions total, `100%` parity verified).
 
 | Workload | Items | Workers `P` | Median (ms) | p95 (ms) | Compute med (ms) | Sync med (ms) | Speedup vs `P=1` | Efficiency | Aux state (B) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `stream_full_scan` | 10,000,000 | 1 | 30.064 | 31.664 | 30.063 | 0.000 | 1.00x | 1.00 | 128 |
-| `stream_full_scan` | 10,000,000 | 2 | 15.979 | 18.325 | 15.741 | 0.266 | 1.88x | 0.94 | 192 |
-| `stream_full_scan` | 10,000,000 | 4 | 10.875 | 14.518 | 10.587 | 0.316 | 2.76x | 0.69 | 320 |
-| `stream_full_scan` | 10,000,000 | 8 | 9.477 | 13.101 | 6.927 | 2.158 | 3.17x | 0.40 | 576 |
-| `kahn_dag_parallel` | 1,024 | 1 | 0.127 | 0.198 | 0.079 | 0.005 | 1.00x | 1.00 | 48,192 |
-| `kahn_dag_parallel` | 1,024 | 2 | 5.319 | 6.388 | 0.099 | 5.175 | 0.02x | 0.01 | 48,256 |
-| `kahn_dag_parallel` | 1,024 | 4 | 8.419 | 9.030 | 0.064 | 8.300 | 0.02x | 0.00 | 48,384 |
-| `kahn_dag_parallel` | 1,024 | 8 | 14.121 | 15.770 | 0.046 | 14.030 | 0.01x | 0.00 | 48,640 |
-| `opt_assoc_reduce` | 200,000 | 1 | 0.111 | 0.182 | 0.111 | 0.000 | 1.00x | 1.00 | 128 |
-| `opt_assoc_reduce` | 200,000 | 2 | 0.221 | 0.355 | 0.068 | 0.158 | 0.50x | 0.25 | 192 |
-| `opt_assoc_reduce` | 200,000 | 4 | 0.317 | 0.562 | 0.037 | 0.266 | 0.35x | 0.09 | 320 |
-| `opt_assoc_reduce` | 200,000 | 8 | 0.514 | 0.626 | 0.020 | 0.491 | 0.22x | 0.03 | 576 |
-| `dist_partition_merge` | 10,000,000 | 1 | 29.023 | 38.688 | 29.015 | 0.008 | 1.00x | 1.00 | 192 |
-| `dist_partition_merge` | 10,000,000 | 2 | 14.883 | 17.119 | 14.597 | 0.272 | 1.95x | 0.98 | 320 |
-| `dist_partition_merge` | 10,000,000 | 4 | 9.410 | 12.726 | 9.144 | 0.312 | 3.08x | 0.77 | 576 |
-| `dist_partition_merge` | 10,000,000 | 8 | 8.277 | 18.331 | 6.595 | 1.842 | 3.51x | 0.44 | 1,088 |
+| `stream_full_scan` | 10,000,000 | 1 | 26.385 | 27.853 | 26.384 | 0.000 | 1.00x | 1.00 | 128 |
+| `stream_full_scan` | 10,000,000 | 2 | 14.322 | 25.830 | 14.076 | 0.245 | 1.84x | 0.92 | 192 |
+| `stream_full_scan` | 10,000,000 | 4 | 9.924 | 16.040 | 9.573 | 0.306 | 2.66x | 0.66 | 320 |
+| `stream_full_scan` | 10,000,000 | 8 | 6.829 | 11.069 | 6.298 | 0.389 | 3.86x | 0.48 | 576 |
+| `kahn_dag_parallel` | 1,024 | 1 | 0.092 | 0.132 | 0.061 | 0.002 | 1.00x | 1.00 | 48,192 |
+| `kahn_dag_parallel` | 1,024 | 2 | 0.209 | 0.271 | 0.049 | 0.131 | 0.44x | 0.22 | 48,256 |
+| `kahn_dag_parallel` | 1,024 | 4 | 0.367 | 0.560 | 0.035 | 0.309 | 0.25x | 0.06 | 48,384 |
+| `kahn_dag_parallel` | 1,024 | 8 | 1.056 | 1.416 | 0.032 | 0.991 | 0.09x | 0.01 | 48,640 |
+| `opt_assoc_reduce` | 200,000 | 1 | 0.110 | 0.186 | 0.110 | 0.000 | 1.00x | 1.00 | 128 |
+| `opt_assoc_reduce` | 200,000 | 2 | 0.178 | 0.261 | 0.053 | 0.123 | 0.62x | 0.31 | 192 |
+| `opt_assoc_reduce` | 200,000 | 4 | 0.224 | 0.428 | 0.028 | 0.194 | 0.49x | 0.12 | 320 |
+| `opt_assoc_reduce` | 200,000 | 8 | 0.384 | 0.537 | 0.015 | 0.369 | 0.29x | 0.04 | 576 |
+| `dist_partition_merge` | 10,000,000 | 1 | 24.583 | 25.294 | 24.581 | 0.001 | 1.00x | 1.00 | 192 |
+| `dist_partition_merge` | 10,000,000 | 2 | 13.397 | 23.726 | 13.130 | 0.230 | 1.83x | 0.92 | 320 |
+| `dist_partition_merge` | 10,000,000 | 4 | 12.220 | 13.290 | 11.937 | 0.337 | 2.01x | 0.50 | 576 |
+| `dist_partition_merge` | 10,000,000 | 8 | 6.377 | 6.862 | 6.005 | 0.416 | 3.86x | 0.48 | 1,088 |
 
 **P1 bottleneck conclusion & caveats:**
 - Coarse-grained full scans (`stream_full_scan` and `dist_partition_merge` at
-  10M items) scale cleanly to `2.76x–3.08x` at `P = 4` (`sync <= 3.3%`) and
-  `3.17x–3.51x` at `P = 8` (where Windows unpinned SMT and thread-spawn sync
-  raise sync share to `22.3%–22.8%`).
-- Fine-grained level-parallel DAG execution (`kahn_dag_parallel`, 32 levels,
-  `78.5 µs` sequential compute) and short reductions (`opt_assoc_reduce`,
-  `111 µs` sequential compute) show `95%–99%` sync dominance when spawning
-  fresh scoped threads per level/call, empirically confirming why E4.2
-  persistent workers and sequential granularity fallback are required before
-  parallel dispatch is enabled by default.
+  10M items) scale cleanly to `3.86x` at `P = 8` with low sync overhead
+  (`5.7%–6.5%` median sync share, including SHA-256 receipt framing and
+  verification in `dist_partition_merge`).
+- Replacing per-level thread spawns in `kahn_dag_parallel` (32 levels, `61 µs`
+  sequential compute) with `P - 1` persistent bounded-channel (`sync_channel`)
+  workers cut end-to-end latency by `13.4x–25.4x` (from `5.32–14.12 ms` down to
+  `0.21–1.06 ms` across `P = 2..=8`). At `61 µs` total DAG compute and `110 µs`
+  short reduction compute (`opt_assoc_reduce`), one-time pool spawn/teardown
+  and level handoff still exceed sequential compute, empirically confirming
+  that E4.2/E5 sequential granularity fallback remains required below the
+  per-call work break-even threshold.
 - Host caveats: run on unpinned Windows x86-64 (no `/proc` RSS, no Linux CPU
   governor or physical-core affinity pin, no `perf` PMU counters); final E4–E6
   promotion thresholds remain pending pinned Linux x86-64 hardware validation.

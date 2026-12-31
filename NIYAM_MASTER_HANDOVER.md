@@ -48,6 +48,33 @@ Verified on `main` (base `3bba796` + integrated M1/M2/M8/benchmark/spec updates)
 
 **Readiness for `r7`, `r9`, and `r10`:** Exact entry criteria, Lean proof obligations, negative test matrices, and TCB boundaries for `r7` (M6–M7 verified direct ELF), `r9` (E1–E6 execution/scalability), and `r10` (AI1–AI10+ experimental synthetic ternary inference) are documented in [docs/ROADMAP.md](docs/ROADMAP.md), [docs/VERIFICATION.md](docs/VERIFICATION.md), and [docs/TESTING.md](docs/TESTING.md).
 
+### Verified m2 (`r7` and `r9`) portable audit status (30 December 2026)
+
+Verified on Windows x86-64 (`Windows_NT`, `Intel64 Family 6 Model 167 Stepping 1`, 12 logical cores, `rustc 1.101.0 (4fe83d837 2026-12-22)`, `cargo 1.101.0 (6b5fa4792 2026-12-16)`, pinned `Lean 4.19.0 (commit 6caaee842e94, Release)` via `NIYAM_LEAN`):
+
+| Verification gate | Scope / Environment | Result |
+|---|---|---|
+| `cargo fmt --all -- --check` | Workspace | Exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Workspace (zero warnings) | Exit 0 |
+| `cargo test --workspace --locked` | Workspace (includes `tests/r7_direct_elf.rs` and `compact/portable_heap_tests.rs`) | Exit 0 — **97 passed, 0 failed, 39 ignored** (zero m1 regressions) |
+| `tiny_proof_budget_and_tamper_gate` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`176.72s`) |
+| `native_checked_profiles_and_replay` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`493.72s`) |
+| `compact_input_proof_replay_and_tamper_rejection` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`112.05s`) |
+| `compact_io_bundle_replay_and_forged_proof_hash` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`41.97s`) |
+| `execution_graph_and_stream_commands` (r9 CLI) | Windows x86-64 | Exit 0 — **1 passed** (`0.10s`) |
+| `compiler_dag_source_bound_cli` (r9 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`18.31s`) |
+| `native_stream::tests::exact_decoder_and_tamper` (r9 proof unit) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`19.65s`) |
+| `native_stream_bundle_and_forged_hash_rejection` (r9 CLI) | `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]` | **`SKIP_HOST_CAPABILITY`** on Windows (`0 passed; 0 failed; 20 filtered out`, exit 0); runs on pinned Linux x86-64 runner per [docs/VERIFICATION.md](docs/VERIFICATION.md) |
+| m1 zero-regression Lean checks (`Core.lean`, `Memory.lean`, `HeapMachine.lean`) | Pinned Lean `4.19.0` | Exit 0 — `13`, `151`, `70` axiom-free (0 depends) |
+| r7 Lean checks (`RuntimeModel`, `NativeModel`, `InputModel`, `InputOptimizeModel`, `InputRewriteModel`, `InputCompactModel`, `NativeIO`) | Pinned Lean `4.19.0` | Exit 0 — `14`, `34`, `17`, `40`, `55`, `65`, `33` axiom-free (0 depends; includes both-branch lowering correspondence in `Native.lean` and `InputCompact.lean`) |
+| r9 Lean checks (`ExecutionGraph`, `CompilerDagModel`, `NativeStream`, `OptimizationLaws`) | Pinned Lean `4.19.0` | Exit 0 — `ExecutionGraph` 33 axiom-free + 20 `[propext]`-only; `CompilerDagModel` 48, `NativeStream` 50, `OptimizationLaws` 29 axiom-free; all `.github/workflows/ci.yml` grep counts match |
+| Standalone r9 P1 harness (`benchmarks/r9-scalability-p1.rs` + `benchmarks/r9_scalability_p1/`) | Windows x86-64 (`rustc 1.101.0`, `--edition 2021 -O -D warnings`) | Exit 0 — **9/9 tests** (`1.43s`) + `--parity-only` `PARITY_GATE_OK stream=22 dag=36 opt=8 dist=8 negative_rejected=9`; raw artifacts in `benchmarks/r9-scalability-p1-{samples.tsv,summary.csv,report.json}` (Windows desktop caveats: no `/proc` RSS, governor, affinity pin, or `perf` PMU) |
+| Static `AGENTS.md` audit | `crates/`, `Cargo.{toml,lock}`, `proofs/*.lean`, `benchmarks/` | `crates/`: **0** `unsafe`, **0** `#[allow]`/`#[expect]`, **0** third-party Cargo deps; `proofs/*.lean` (31 files): **0** `axiom`/`sorry`/`admit`/`native_decide`/`unsafe` declarations; `benchmarks/r9*`: **0** `unsafe`, **0** `#[allow]`. Pre-existing standalone AI AVX2/SIMD scripts outside the workspace contain `unsafe` intrinsics (`pack5-simd.rs`, `ternary-parallel.rs`, `ternary-sparse.rs`) and 3 `#[allow(...)]` attributes (`pack5-simd.rs:91`, `ternary-sparse.rs:8`, `ternary-transformer.rs:10`). |
+
+**Explicit `m2` TCB boundaries:** Linux kernel ELF loader, virtual memory/syscall ABI, CPU microarchitecture/ISA beyond declared modeled subsets, `argv`/`envp` delivery, unmodeled wrapper setup/exit sequences (e.g., 43-byte constant-output adapter), unproved Rust source lowering, pinned Lean `4.19.0` kernel, host Rust `std::thread`/bounded-channel schedulers, OS threads/affinity/NUMA/syscalls, real-socket E6 network fault/retry semantics, and unlowered E4/E5 transforms.
+
+**Readiness handoff for `r10`:** Internal `r10` synthetic ternary workload selection may proceed once the managed Linux x86-64 runner executes the gated native ELF suite (`native_stream_bundle_and_forged_hash_rejection` and Linux ELF execution branches inside r7 CLI tests) and pinned Linux P1 hardware telemetry. **`r10` (AI1–AI10+ experimental synthetic ternary inference) and `M3`–`M5` remain planned (`todo`).**
+
 ## 4. Main language history and remaining gates
 
 | Milestone | Documented scope / remaining gap |
@@ -212,4 +239,4 @@ Research starting points (verify versions and applicability): https://www.cs.cmu
 
 > This is the Niyam master handover. Continue engineering from the actual GitHub repository blockmandev/Niyam. First inspect the current branch, AGENTS.md, README, roadmap, latest PRs and CI, including the previously reported PR33 reference-model failure. Reconcile any changes since this snapshot. Our agreed order is P1 performance diagnosis, justified performance corrections P2–P8, then M8.8/M8.9 and the M series, E4/E5/E6, then AI. Start P1 now: identify actual bottlenecks using reproducible benchmarks and hardware counters where available. Do not add new AI features yet. Preserve proof gates and exact correctness, keep the README and roadmap synchronized, and distinguish Rust research kernels from Niyam-generated machine code. If you cannot run tests or access hardware, say exactly what is blocked and prepare a reproducible harness rather than invent results. Report changed files, PR links, test results, measurements, proof coverage, limitations and the next milestone.
 
-**Handover limitation:** The 27 December 2026 historical baseline above is preserved alongside the 30 December 2026 verification update in Section 3. The 30 December 2026 verification ran on Windows x86-64 with pinned Rust 1.101.0 and Lean 4.19.0 (passing all Rust, portable Lean, full 31-file Lean CI sweep, and standalone ternary oracle checks); Linux x86-64 native ELF execution tests (`SKIP_HOST_CAPABILITY` on Windows) run on the pinned Linux x86-64 runner per `docs/VERIFICATION.md`. Proposed P and later M/E/AI labels remain synchronized with `docs/ROADMAP.md` before implementation.
+**Handover limitation:** The 27 December 2026 historical baseline above is preserved alongside the 30 December 2026 M1/M2/M8 and `m2` (`r7`/`r9`) verification updates in Section 3. The 30 December 2026 verification ran on Windows x86-64 with pinned Rust 1.101.0 and Lean 4.19.0 (passing workspace checks, m1/r7/r9 Lean models, 6/7 m2 CLI gates, and standalone r9 P1 tests/parity); Linux x86-64 native ELF execution tests (`SKIP_HOST_CAPABILITY` on Windows) and pinned Linux PMU/`/proc` telemetry run on the managed Linux x86-64 runner per `docs/VERIFICATION.md`. Proposed P and later M/E/AI labels remain synchronized with `docs/ROADMAP.md` before implementation.

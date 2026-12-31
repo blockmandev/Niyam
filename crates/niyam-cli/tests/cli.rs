@@ -1,3 +1,17 @@
+mod cli_helpers;
+mod common;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use cli_helpers::{
+    assert_differential_args, assert_fault_args, assert_u64_outputs, verify_frame_slot_tamper,
+    verify_input_universal_tamper, verify_while_profile_tamper,
+};
+use cli_helpers::{
+    assert_forged_file_rejected, assert_stale_manifest_rejected, build_bundle,
+    verify_compact_input_tamper_and_rebuild, verify_native_checked_first_bundle,
+    verify_tiny_tamper_and_edges,
+};
+use common::{assert_lean_tool_rejected, run_cli};
 use std::process::Command;
 
 #[test]
@@ -213,9 +227,15 @@ fn tiny_fail_closed_without_lean() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Verify direct-ELF64 tiny builds enforce size budgets, independent ELF64
+/// header/segment/non-WX invariants, deterministic canonical-LF rebuilds,
+/// tampered-program rejection even with recomputed manifest SHA-256, stale/CRLF
+/// manifest rejection, and unpinned `NIYAM_LEAN` rejection across all hosts
+/// (with direct Linux ELF execution gated to Linux x86-64).
+///
+/// Topic: tests
 #[test]
-#[ignore = "requires pinned Lean and Linux x86-64"]
+#[ignore = "requires pinned Lean"]
 fn tiny_proof_budget_and_tamper_gate() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-tiny-test").unwrap();
@@ -227,76 +247,48 @@ fn tiny_proof_budget_and_tamper_gate() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/reject_contract.nym"
     );
-    let cli = env!("CARGO_BIN_EXE_niyam");
-    let invoke = |args: &[&str]| {
-        Command::new(cli)
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     for (source, limit) in [(good, "221"), (bad, "512")] {
-        let failure = invoke(&["build-tiny", source, limit]);
+        let failure = run_cli(temp.path(), &["build-tiny", source, limit]);
         assert!(!failure.status.success());
         assert!(failure.stdout.is_empty());
         assert!(!temp.path().join("target/niyam").exists());
     }
-    let built = invoke(&["build-tiny", good, "222"]);
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
+    assert_lean_tool_rejected(
+        temp.path(),
+        env!("CARGO_BIN_EXE_niyam"),
+        "build-tiny",
+        good,
+        "222",
     );
-    let relative = String::from_utf8(built.stdout).unwrap();
-    let bundle = relative.trim();
-    let dir = temp.path().join(bundle);
-    assert!(invoke(&["verify-tiny", bundle, "222"]).status.success());
-    assert!(!invoke(&["verify-tiny", bundle, "221"]).status.success());
-    assert!(!invoke(&["verify-tiny", bundle, "223"]).status.success());
+    let bundle = build_bundle(temp.path(), "build-tiny", good, "222");
+    let dir = temp.path().join(&bundle);
+    assert!(!fs::read(dir.join("program.nym")).unwrap().contains(&b'\r'));
+    assert!(
+        run_cli(temp.path(), &["verify-tiny", &bundle, "222"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_cli(temp.path(), &["verify-tiny", &bundle, "221"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_cli(temp.path(), &["verify-tiny", &bundle, "223"])
+            .status
+            .success()
+    );
     let binary = dir.join("program");
     let original = fs::read(&binary).unwrap();
     assert_eq!(original.len(), 222);
-    let result = Command::new(&binary).output().unwrap();
-    assert!(result.status.success());
-    assert_eq!(result.stdout, b"42\n");
-    let mut modified = original.clone();
-    modified[221] = b'!';
-    fs::write(&binary, modified).unwrap();
-    assert!(!invoke(&["verify-tiny", bundle, "222"]).status.success());
-    fs::write(&binary, original.clone()).unwrap();
-    fs::write(dir.join("size.lean"), "tampered").unwrap();
-    assert!(!invoke(&["verify-tiny", bundle, "222"]).status.success());
-    let second = invoke(&["build-tiny", good, "222"]);
-    assert!(second.status.success());
-    let second_path = String::from_utf8(second.stdout).unwrap();
-    assert_eq!(
-        fs::read(temp.path().join(second_path.trim()).join("program")).unwrap(),
-        original
-    );
-    // Exercise nontrivial output widths, boolean type and maximum U64.
-    for (source, expected) in [
-        ("fn main() -> U64 { 0 }", "0\n"),
-        (
-            "fn main() -> U64 { 18446744073709551615 }",
-            "18446744073709551615\n",
-        ),
-        ("fn main() -> Bool { true }", "true\n"),
-        ("fn main() -> Bool { false }", "false\n"),
-    ] {
-        fs::write(temp.path().join("edge.nym"), source).unwrap();
-        let built = invoke(&["build-tiny", "edge.nym", "240"]);
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let relative = String::from_utf8(built.stdout).unwrap();
-        let result = Command::new(temp.path().join(relative.trim()).join("program"))
-            .output()
-            .unwrap();
+    niyam_proof::validate_direct_elf64(&original, 222).unwrap();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let result = Command::new(&binary).output().unwrap();
         assert!(result.status.success());
-        assert_eq!(result.stdout, expected.as_bytes());
+        assert_eq!(result.stdout, b"42\n");
     }
+    verify_tiny_tamper_and_edges(temp.path(), good, &bundle, &original);
 }
 
 #[test]
@@ -429,25 +421,25 @@ fn native_checked_without_lean_fails_closed() {
     assert!(!temp.path().join("target/niyam").exists());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Verify direct-ELF64 native-checked builds certify both structural branch
+/// paths and concrete execution under `proofs/Native.lean`, pass independent
+/// ELF64 layout checks, rebuild deterministically, and fail closed on output
+/// adapter tampering (including recomputed manifest SHA-256), stale manifests,
+/// and tampered certificates across all hosts (with OS ELF execution gated to
+/// Linux x86-64).
+///
+/// Topic: tests
 #[test]
-#[ignore = "requires pinned Lean and Linux x86-64"]
+#[ignore = "requires pinned Lean"]
 fn native_checked_profiles_and_replay() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-native-checked").unwrap();
-    let invoke = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     for src in [
         "fn main() -> U64 { 18446744073709551615 + 1 }",
         "fn main() -> U64 { if false { 42 } else { 1 / 0 } }",
     ] {
         fs::write(temp.path().join("test.nym"), src).unwrap();
-        let out = invoke(&["build-native-checked", "test.nym", "512"]);
+        let out = run_cli(temp.path(), &["build-native-checked", "test.nym", "512"]);
         assert!(!out.status.success(), "{src}");
         assert!(out.stdout.is_empty());
         assert!(!temp.path().join("target/niyam").exists());
@@ -477,49 +469,25 @@ fn native_checked_profiles_and_replay() {
         ),
     ];
     let mut first = true;
-    for (source, expected) in fixtures {
+    for (source, _expected) in fixtures {
         fs::write(temp.path().join("test.nym"), source).unwrap();
-        let result = invoke(&["build-native-checked", "test.nym", "512"]);
-        assert!(
-            result.status.success(),
-            "{source}: {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        let bundle = String::from_utf8(result.stdout).unwrap();
-        let bundle = bundle.trim();
-        let path = temp.path().join(bundle).join("program");
+        let bundle = build_bundle(temp.path(), "build-native-checked", "test.nym", "512");
+        let dir = temp.path().join(&bundle);
+        let path = dir.join("program");
         let data = fs::read(&path).unwrap();
-        let out = Command::new(&path).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
+        niyam_proof::validate_direct_elf64(&data, 512).unwrap();
+        let cert = fs::read_to_string(dir.join("native.lean")).unwrap();
+        assert!(cert.contains("theorem native_lower_exact"));
+        assert!(cert.contains("theorem native_lowering_ok"));
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            let out = Command::new(&path).output().unwrap();
+            assert!(out.status.success());
+            assert_eq!(out.stdout, format!("{_expected}\n").as_bytes());
+        }
         if first {
             first = false;
-            assert_eq!(data.len(), 302);
-            assert!(
-                invoke(&["verify-native-checked", bundle, "512"])
-                    .status
-                    .success()
-            );
-            let too_small = invoke(&["build-native-checked", "test.nym", "301"]);
-            assert!(!too_small.status.success());
-            assert!(too_small.stdout.is_empty());
-            let mut modified = data.clone();
-            // Output-adapter tampering is rejected by exact regeneration,
-            // even though the native calculation theorem excludes it.
-            modified[208] ^= 1;
-            fs::write(&path, modified).unwrap();
-            assert!(
-                !invoke(&["verify-native-checked", bundle, "512"])
-                    .status
-                    .success()
-            );
-            fs::write(&path, data).unwrap();
-            fs::write(temp.path().join(bundle).join("native.lean"), "tampered").unwrap();
-            assert!(
-                !invoke(&["verify-native-checked", bundle, "512"])
-                    .status
-                    .success()
-            );
+            verify_native_checked_first_bundle(temp.path(), &bundle, &data);
         }
     }
 }
@@ -536,19 +504,16 @@ fn input_profile_fails_closed_without_lean() {
     assert!(output.stdout.is_empty());
 }
 
+/// Verify guarded input-profile native ELF execution, checked fault rejection
+/// on malformed argv, and forged-manifest rejection on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn input_universal_native_and_replay() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-input-test").unwrap();
-    let call = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     for source in [
         "fn main(x: U64) -> U64 { x + 1 }",
         "fn main(x: U64) -> U64 requires x <= 100 ensures result == x { x + 1 }",
@@ -558,11 +523,23 @@ fn input_universal_native_and_replay() {
         "fn main(x: U64, y: U64) -> U64 { x }",
     ] {
         fs::write(temp.path().join("test.nym"), source).unwrap();
-        let rejected = call(&["build-input", "test.nym", "512"]);
+        let rejected = run_cli(temp.path(), &["build-input", "test.nym", "512"]);
         assert!(!rejected.status.success(), "{source}");
         assert!(rejected.stdout.is_empty());
         assert!(!temp.path().join("target/niyam").exists());
     }
+    let bad_argv: &[&[&str]] = &[
+        &[],
+        &[""],
+        &["-1"],
+        &["+1"],
+        &["1x"],
+        &["1", "2"],
+        &[" 1"],
+        &["١"],
+        &["18446744073709551616"],
+        &["000000000000000000001"],
+    ];
     let cases = [
         (
             include_str!("../../../examples/input_add.nym"),
@@ -591,78 +568,23 @@ fn input_universal_native_and_replay() {
     ];
     for (src, len, values, rejected) in cases {
         fs::write(temp.path().join("test.nym"), src).unwrap();
-        let built = call(&["build-input", "test.nym", "512"]);
-        assert!(
-            built.status.success(),
-            "{src}: {}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let bundle = String::from_utf8(built.stdout).unwrap();
-        let bundle = bundle.trim();
-        let dir = temp.path().join(bundle);
+        let bundle = build_bundle(temp.path(), "build-input", "test.nym", "512");
+        let dir = temp.path().join(&bundle);
         let path = dir.join("program");
         let bytes = fs::read(&path).unwrap();
-        assert!(bytes.len() <= 512);
-        if len != 0 {
-            assert_eq!(bytes.len(), len);
-        }
-        for (x, y) in values {
-            let result = Command::new(&path).arg(x.to_string()).output().unwrap();
-            assert!(result.status.success(), "{x}");
-            assert_eq!(result.stdout, format!("{y}\n").as_bytes());
-        }
+        assert!(bytes.len() <= 512 && (len == 0 || bytes.len() == len));
+        assert_u64_outputs(&path, &values);
         for x in rejected {
-            let result = Command::new(&path).arg(x.to_string()).output().unwrap();
-            assert_eq!(result.status.code(), Some(2));
-            assert!(result.stdout.is_empty());
+            assert_fault_args(&path, &[&[&x.to_string()]]);
         }
-        for args in [
-            vec![],
-            vec![""],
-            vec!["-1"],
-            vec!["+1"],
-            vec!["1x"],
-            vec!["1", "2"],
-            vec![" 1"],
-            vec!["١"],
-            vec!["18446744073709551616"],
-            vec!["000000000000000000001"],
-        ] {
-            let result = Command::new(&path).args(args).output().unwrap();
-            assert_eq!(result.status.code(), Some(2));
-            assert!(result.stdout.is_empty());
-        }
-        assert!(call(&["verify-input", bundle, "512"]).status.success());
+        assert_fault_args(&path, bad_argv);
+        assert!(
+            run_cli(temp.path(), &["verify-input", &bundle, "512"])
+                .status
+                .success()
+        );
         if len != 0 {
-            assert!(!call(&["build-input", "test.nym", "440"]).status.success());
-            let proof = dir.join("input.lean");
-            let original = fs::read(&proof).unwrap();
-            fs::write(&proof, b"tampered").unwrap();
-            assert!(!call(&["verify-input", bundle, "512"]).status.success());
-            fs::write(&proof, original).unwrap();
-            // Rewrite both bytes and manifest hash: regeneration still rejects.
-            let manifest = dir.join("manifest.txt");
-            let old = fs::read_to_string(&manifest).unwrap();
-            fs::write(&path, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-            let sum = Command::new("sha256sum").arg(&path).output().unwrap();
-            assert!(sum.status.success());
-            let hash = String::from_utf8(sum.stdout).unwrap();
-            let hash = hash.split_whitespace().next().unwrap();
-            let forged = old
-                .lines()
-                .map(|line| {
-                    if line.starts_with("program=") {
-                        format!("program={hash}\n")
-                    } else {
-                        format!("{line}\n")
-                    }
-                })
-                .collect::<String>();
-            fs::write(&manifest, forged).unwrap();
-            let deny = call(&["verify-input", bundle, "512"]);
-            assert!(!deny.status.success());
-            assert!(String::from_utf8_lossy(&deny.stderr).contains("E_NATIVE_BYTES"));
-            assert!(!String::from_utf8_lossy(&deny.stderr).contains("PASS"));
+            verify_input_universal_tamper(temp.path(), &bundle);
         }
     }
 }
@@ -679,23 +601,20 @@ fn optimized_input_fails_closed_without_lean() {
     assert!(output.stdout.is_empty());
 }
 
+/// Verify optimized input builds eliminate only proven carry guards, match
+/// guarded execution differentially, and fail closed on tampering.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn optimized_input_eliminates_only_proven_guards() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-opt-test").unwrap();
-    let call = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let src = temp.path().join("test.nym");
     fs::write(&src, "fn main(x: U64) -> U64 { x + 1 }").unwrap();
     assert!(
-        !call(&["build-input-opt", "test.nym", "512"])
+        !run_cli(temp.path(), &["build-input-opt", "test.nym", "512"])
             .status
             .success()
     );
@@ -718,72 +637,55 @@ fn optimized_input_eliminates_only_proven_guards() {
         ),
     ] {
         fs::write(&src, source).unwrap();
-        let checked = call(&["build-input", "test.nym", "512"]);
-        assert!(
-            checked.status.success(),
-            "{}",
-            String::from_utf8_lossy(&checked.stderr)
-        );
-        let baseline = String::from_utf8(checked.stdout).unwrap();
-        let built = call(&["build-input-opt", "test.nym", "512"]);
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let bundle = String::from_utf8(built.stdout).unwrap();
-        let bundle = bundle.trim();
-        let dir = temp.path().join(bundle);
+        let baseline = build_bundle(temp.path(), "build-input", "test.nym", "512");
+        let bundle = build_bundle(temp.path(), "build-input-opt", "test.nym", "512");
+        let dir = temp.path().join(&bundle);
         let native = dir.join("program");
-        let guarded = temp.path().join(baseline.trim()).join("program");
+        let guarded = temp.path().join(&baseline).join("program");
         assert_eq!(
             fs::metadata(&guarded).unwrap().len() - fs::metadata(&native).unwrap().len(),
             saved
         );
-        for args in values.iter().map(|v| vec![*v]).chain([
-            vec![],
-            vec![""],
-            vec!["-1"],
-            vec!["1x"],
-            vec!["1", "2"],
-            vec!["18446744073709551616"],
-        ]) {
-            let a = Command::new(&guarded).args(&args).output().unwrap();
-            let b = Command::new(&native).args(&args).output().unwrap();
-            assert_eq!(
-                (a.status.code(), a.stdout),
-                (b.status.code(), b.stdout),
-                "{args:?}"
-            );
-        }
-        assert!(call(&["verify-input-opt", bundle, "512"]).status.success());
-        assert!(!call(&["verify-input", bundle, "512"]).status.success());
+        let arg_sets: Vec<Vec<&str>> = values
+            .iter()
+            .map(|v| vec![*v])
+            .chain([
+                vec![],
+                vec![""],
+                vec!["-1"],
+                vec!["1x"],
+                vec!["1", "2"],
+                vec!["18446744073709551616"],
+            ])
+            .collect();
+        assert_differential_args(&guarded, &native, &arg_sets);
+        assert!(
+            run_cli(temp.path(), &["verify-input-opt", &bundle, "512"])
+                .status
+                .success()
+        );
+        assert!(
+            !run_cli(temp.path(), &["verify-input", &bundle, "512"])
+                .status
+                .success()
+        );
         if saved == 12 {
-            let certificate = dir.join("optimization.lean");
-            fs::write(&certificate, "tampered").unwrap();
-            assert!(!call(&["verify-input-opt", bundle, "512"]).status.success());
+            fs::write(dir.join("optimization.lean"), "tampered").unwrap();
+            assert!(
+                !run_cli(temp.path(), &["verify-input-opt", &bundle, "512"])
+                    .status
+                    .success()
+            );
         } else if source.contains("x + 1") {
-            let manifest = dir.join("manifest.txt");
-            let old = fs::read_to_string(&manifest).unwrap();
-            fs::write(&native, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-            let sum = Command::new("sha256sum").arg(&native).output().unwrap();
-            assert!(sum.status.success());
-            let hash = String::from_utf8(sum.stdout).unwrap();
-            let hash = hash.split_whitespace().next().unwrap();
-            let forged = old
-                .lines()
-                .map(|line| {
-                    if line.starts_with("program=") {
-                        format!("program={hash}\n")
-                    } else {
-                        format!("{line}\n")
-                    }
-                })
-                .collect::<String>();
-            fs::write(&manifest, forged).unwrap();
-            let rejected = call(&["verify-input-opt", bundle, "512"]);
-            assert!(!rejected.status.success());
-            assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_NATIVE_BYTES"));
+            assert_forged_file_rejected(
+                temp.path(),
+                "verify-input-opt",
+                &bundle,
+                "512",
+                "program",
+                b"#!/bin/sh\necho TAMPERED\n",
+                "E_NATIVE_BYTES",
+            );
         }
     }
 }
@@ -803,19 +705,16 @@ fn rewritten_input_fails_closed_without_lean() {
     assert!(out.stdout.is_empty());
 }
 
+/// Verify rewritten input builds shrink artifacts, match baseline behavior, and
+/// fail closed on forged manifests and tampered rewrite certificates.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean and Linux x86-64"]
 fn rewritten_input_preserves_behavior_and_rejects_tampering() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-rewrite-test").unwrap();
-    let call = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let source = temp.path().join("test.nym");
     for bad in [
         "fn main(x: U64) -> U64 { (x + 1) * 0 }",
@@ -824,7 +723,7 @@ fn rewritten_input_preserves_behavior_and_rejects_tampering() {
         "fn main(x: U64) -> U64 requires x <= 10 ensures result == 1 { x * 0 }",
     ] {
         fs::write(&source, bad).unwrap();
-        let out = call(&["build-input-rewrite", "test.nym", "512"]);
+        let out = run_cli(temp.path(), &["build-input-rewrite", "test.nym", "512"]);
         assert!(!out.status.success(), "{bad}");
         assert!(out.stdout.is_empty());
         assert!(!temp.path().join("target/niyam").exists());
@@ -848,84 +747,51 @@ fn rewritten_input_preserves_behavior_and_rejects_tampering() {
     ];
     for (src, accepted, rejected) in cases {
         fs::write(&source, src).unwrap();
-        let original = call(&["build-input-opt", "test.nym", "512"]);
-        assert!(
-            original.status.success(),
-            "{}",
-            String::from_utf8_lossy(&original.stderr)
-        );
-        let base = String::from_utf8(original.stdout).unwrap();
-        let base_path = temp.path().join(base.trim()).join("program");
-        let built = call(&["build-input-rewrite", "test.nym", "512"]);
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let bundle = String::from_utf8(built.stdout).unwrap();
-        let bundle = bundle.trim();
-        let dir = temp.path().join(bundle);
+        let base = build_bundle(temp.path(), "build-input-opt", "test.nym", "512");
+        let base_path = temp.path().join(&base).join("program");
+        let bundle = build_bundle(temp.path(), "build-input-rewrite", "test.nym", "512");
+        let dir = temp.path().join(&bundle);
         let path = dir.join("program");
         assert!(fs::metadata(&path).unwrap().len() < fs::metadata(&base_path).unwrap().len());
-        for (x, y) in accepted {
-            let a = Command::new(&base_path)
-                .arg(x.to_string())
-                .output()
-                .unwrap();
-            let b = Command::new(&path).arg(x.to_string()).output().unwrap();
-            assert!(a.status.success() && b.status.success());
-            assert_eq!(a.stdout, b.stdout);
-            assert_eq!(b.stdout, format!("{y}\n").as_bytes());
-        }
+        assert_u64_outputs(&base_path, &accepted);
+        assert_u64_outputs(&path, &accepted);
         for x in rejected {
-            let out = Command::new(&path).arg(x.to_string()).output().unwrap();
-            assert_eq!(out.status.code(), Some(2));
-            assert!(out.stdout.is_empty());
+            assert_fault_args(&path, &[&[&x.to_string()]]);
         }
-        for args in [
-            vec![],
-            vec![""],
-            vec!["-1"],
-            vec!["1x"],
-            vec!["18446744073709551616"],
-            vec!["1", "2"],
-        ] {
-            let out = Command::new(&path).args(args).output().unwrap();
-            assert_eq!(out.status.code(), Some(2));
-            assert!(out.stdout.is_empty());
-        }
+        assert_fault_args(
+            &path,
+            &[
+                &[],
+                &[""],
+                &["-1"],
+                &["1x"],
+                &["18446744073709551616"],
+                &["1", "2"],
+            ],
+        );
         assert!(
-            call(&["verify-input-rewrite", bundle, "512"])
+            run_cli(temp.path(), &["verify-input-rewrite", &bundle, "512"])
                 .status
                 .success()
         );
         if src.contains("1 * ((") {
-            assert!(!call(&["verify-input-opt", bundle, "512"]).status.success());
-            // Forge both the artifact and its recorded digest.
-            let manifest = dir.join("manifest.txt");
-            let original = fs::read_to_string(&manifest).unwrap();
-            fs::write(&path, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-            let sum = Command::new("sha256sum").arg(&path).output().unwrap();
-            assert!(sum.status.success());
-            let hash = String::from_utf8(sum.stdout).unwrap();
-            let hash = hash.split_whitespace().next().unwrap();
-            let forged = original
-                .lines()
-                .map(|line| {
-                    if line.starts_with("program=") {
-                        format!("program={hash}\n")
-                    } else {
-                        format!("{line}\n")
-                    }
-                })
-                .collect::<String>();
-            fs::write(&manifest, forged).unwrap();
-            let denied = call(&["verify-input-rewrite", bundle, "512"]);
-            assert!(!denied.status.success());
-            assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
+            assert!(
+                !run_cli(temp.path(), &["verify-input-opt", &bundle, "512"])
+                    .status
+                    .success()
+            );
+            assert_forged_file_rejected(
+                temp.path(),
+                "verify-input-rewrite",
+                &bundle,
+                "512",
+                "program",
+                b"#!/bin/sh\necho TAMPERED\n",
+                "E_NATIVE_BYTES",
+            );
         } else if src.contains("3 + 7") {
             fs::write(dir.join("rewrite.lean"), b"forged").unwrap();
-            let denied = call(&["verify-input-rewrite", bundle, "512"]);
+            let denied = run_cli(temp.path(), &["verify-input-rewrite", &bundle, "512"]);
             assert!(!denied.status.success());
             assert!(String::from_utf8_lossy(&denied.stderr).contains("E_BUNDLE"));
         }
@@ -944,108 +810,60 @@ fn compact_input_fails_closed_without_lean() {
     assert!(out.stdout.is_empty());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Verify compact input direct-ELF64 builds certify source, rewrite, selected
+/// plan, decoded guards (both passing and failing branches), decoded body
+/// bytes, decimal I/O blocks, ELF64 invariants, and byte budgets across all
+/// hosts, rejecting tampered executables (even with recomputed manifest SHA-256),
+/// stale manifests, cross-profile replay, and unpinned Lean (with direct OS
+/// execution gated to Linux x86-64).
+///
+/// Topic: tests
 #[test]
-#[ignore = "requires pinned Lean and Linux x86-64"]
+#[ignore = "requires pinned Lean"]
 fn compact_input_proof_replay_and_tamper_rejection() {
     use std::fs;
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-compact-test").unwrap();
-    let call = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let source = temp.path().join("test.nym");
     fs::write(&source, "fn main(x: U64) -> U64 { (x + 1) * 0 }").unwrap();
     assert!(
-        !call(&["build-input-compact", "test.nym", "512"])
+        !run_cli(temp.path(), &["build-input-compact", "test.nym", "512"])
             .status
             .success()
     );
     assert!(!temp.path().join("target/niyam").exists());
     fs::write(&source, include_str!("../../../examples/input_add.nym")).unwrap();
-    let built = call(&["build-input-compact", "test.nym", "333"]);
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
+    assert_lean_tool_rejected(
+        temp.path(),
+        env!("CARGO_BIN_EXE_niyam"),
+        "build-input-compact",
+        "test.nym",
+        "333",
     );
-    let bundle = String::from_utf8(built.stdout).unwrap();
-    let bundle = bundle.trim();
-    let dir = temp.path().join(bundle);
+    let bundle = build_bundle(temp.path(), "build-input-compact", "test.nym", "333");
+    let dir = temp.path().join(&bundle);
     let path = dir.join("program");
     let original = fs::read(&path).unwrap();
     assert_eq!(original.len(), 333);
-    for (x, y) in [(0, 1), (41, 42), (u64::MAX - 1, u64::MAX)] {
-        let out = Command::new(&path).arg(x.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{y}\n").as_bytes());
+    niyam_proof::validate_direct_elf64(&original, 333).unwrap();
+    assert!(!fs::read(dir.join("program.nym")).unwrap().contains(&b'\r'));
+    let cert_text = fs::read_to_string(dir.join("compact.lean")).unwrap();
+    assert!(cert_text.contains("theorem compact_bytes_exact"));
+    assert!(cert_text.contains("theorem compact_machine_ok"));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        assert_u64_outputs(&path, &[(0, 1), (41, 42), (u64::MAX - 1, u64::MAX)]);
+        assert_fault_args(
+            &path,
+            &[
+                &["18446744073709551615"],
+                &["18446744073709551616"],
+                &["-1"],
+                &[],
+                &["1", "2"],
+            ],
+        );
     }
-    for args in [
-        vec!["18446744073709551615"],
-        vec!["18446744073709551616"],
-        vec!["-1"],
-        vec![],
-        vec!["1", "2"],
-    ] {
-        let out = Command::new(&path).args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(2));
-        assert!(out.stdout.is_empty());
-    }
-    assert!(
-        call(&["verify-input-compact", bundle, "333"])
-            .status
-            .success()
-    );
-    assert!(
-        !call(&["verify-input-compact", bundle, "332"])
-            .status
-            .success()
-    );
-    assert!(
-        !call(&["verify-input-rewrite", bundle, "333"])
-            .status
-            .success()
-    );
-    let certificate = dir.join("compact.lean");
-    let proof = fs::read(&certificate).unwrap();
-    fs::write(&certificate, b"tampered").unwrap();
-    assert!(
-        !call(&["verify-input-compact", bundle, "333"])
-            .status
-            .success()
-    );
-    fs::write(&certificate, proof).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let recorded = fs::read_to_string(&manifest).unwrap();
-    fs::write(&path, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-    let sum = Command::new("sha256sum").arg(&path).output().unwrap();
-    assert!(sum.status.success());
-    let hash = String::from_utf8(sum.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = recorded
-        .lines()
-        .map(|line| {
-            if line.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{line}\n")
-            }
-        })
-        .collect::<String>();
-    fs::write(&manifest, forged).unwrap();
-    let denied = call(&["verify-input-compact", bundle, "333"]);
-    assert!(!denied.status.success());
-    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
-    fs::write(&path, original).unwrap();
-    fs::write(&manifest, recorded).unwrap();
-    assert!(
-        call(&["verify-input-compact", bundle, "333"])
-            .status
-            .success()
-    );
+    verify_compact_input_tamper_and_rebuild(temp.path(), &bundle, &original);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1306,243 +1124,136 @@ fn pair_loop_native_and_tamper() {
     assert!(!cli(&["verify-pair-loop", bundle, "512"]).status.success());
 }
 
+/// Verify `build-while` / `verify-while` native execution for flat and nested
+/// loops plus tamper rejection on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean"]
 fn while_native_and_tamper() {
     let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-while-test").unwrap();
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/while_loop.nym");
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
-    let built = cli(&["build-while", source, "512"]);
+    let bundle = build_bundle(tmp.path(), "build-while", source, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
+        run_cli(tmp.path(), &["verify-while", &bundle, "512"])
+            .status
+            .success()
     );
-    let relative = String::from_utf8(built.stdout).unwrap();
-    let bundle = relative.trim();
-    assert!(cli(&["verify-while", bundle, "512"]).status.success());
-    assert!(!cli(&["verify-custom-loop", bundle, "512"]).status.success());
-    assert!(!cli(&["verify-while", bundle, "1"]).status.success());
-    let dir = tmp.path().join(bundle);
-    let exe = dir.join("program");
-    for n in [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000] {
-        let x = (n as u64).div_ceil(3);
-        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{x}\n").as_bytes());
-    }
-    for args in [
-        vec![],
-        vec![""],
-        vec!["-1"],
-        vec!["10000001"],
-        vec!["18446744073709551616"],
-        vec!["1", "2"],
-    ] {
-        let out = Command::new(&exe).args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(2));
-        assert!(out.stdout.is_empty());
-    }
+    assert!(
+        !run_cli(tmp.path(), &["verify-custom-loop", &bundle, "512"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_cli(tmp.path(), &["verify-while", &bundle, "1"])
+            .status
+            .success()
+    );
+    let exe = tmp.path().join(&bundle).join("program");
+    let flat_cases: Vec<(u64, u64)> = [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
+        .into_iter()
+        .map(|n| (n, n.div_ceil(3)))
+        .collect();
+    assert_u64_outputs(&exe, &flat_cases);
+    assert_fault_args(
+        &exe,
+        &[
+            &[],
+            &[""],
+            &["-1"],
+            &["10000001"],
+            &["18446744073709551616"],
+            &["1", "2"],
+        ],
+    );
     let nested = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/while_loop_nested.nym"
     );
-    let built_nested = cli(&["build-while", nested, "512"]);
+    let nested_bundle = build_bundle(tmp.path(), "build-while", nested, "512");
     assert!(
-        built_nested.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built_nested.stderr)
-    );
-    let nested_relative = String::from_utf8(built_nested.stdout).unwrap();
-    let nested_bundle = nested_relative.trim();
-    assert!(
-        cli(&["verify-while", nested_bundle, "512"])
+        run_cli(tmp.path(), &["verify-while", &nested_bundle, "512"])
             .status
             .success()
     );
-    let nested_exe = tmp.path().join(nested_bundle).join("program");
-    for n in [0u64, 1, 11, 12, 13, 100, 2_500_000] {
-        let out = Command::new(&nested_exe)
-            .arg(n.to_string())
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{}\n", n.div_ceil(12)).as_bytes());
-    }
-    assert_eq!(
-        Command::new(&nested_exe)
-            .arg("2500001")
-            .output()
-            .unwrap()
-            .status
-            .code(),
-        Some(2)
-    );
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    std::fs::write(&exe, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    let hash = String::from_utf8(hash.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = record
-        .lines()
-        .map(|line| {
-            if line.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{line}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let reject = cli(&["verify-while", bundle, "512"]);
-    assert!(!reject.status.success());
-    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
-    assert!(cli(&["verify-while", bundle, "512"]).status.success());
-    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
-    assert!(!cli(&["verify-while", bundle, "512"]).status.success());
+    let nested_exe = tmp.path().join(&nested_bundle).join("program");
+    let nested_cases: Vec<(u64, u64)> = [0u64, 1, 11, 12, 13, 100, 2_500_000]
+        .into_iter()
+        .map(|n| (n, n.div_ceil(12)))
+        .collect();
+    assert_u64_outputs(&nested_exe, &nested_cases);
+    assert_fault_args(&nested_exe, &[&["2500001"]]);
+    verify_while_profile_tamper(tmp.path(), "verify-while", &bundle);
 }
 
+/// Verify `build-while-machine` / `verify-while-machine` native execution for
+/// flat and nested loops plus tamper rejection on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean"]
 fn while_machine_native_and_tamper() {
     let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-machine-test").unwrap();
     let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/while_loop.nym");
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
-    let built = cli(&["build-while-machine", source, "512"]);
+    let bundle = build_bundle(tmp.path(), "build-while-machine", source, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let relative = String::from_utf8(built.stdout).unwrap();
-    let bundle = relative.trim();
-    assert!(
-        cli(&["verify-while-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-while-machine", &bundle, "512"])
             .status
             .success()
     );
-    assert!(!cli(&["verify-while", bundle, "512"]).status.success());
-    let dir = tmp.path().join(bundle);
-    let exe = dir.join("program");
-    for n in [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000] {
-        let x = (n as u64).div_ceil(3);
-        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{x}\n").as_bytes());
-    }
-    for args in [
-        vec![],
-        vec![""],
-        vec!["-1"],
-        vec!["10000001"],
-        vec!["18446744073709551616"],
-        vec!["1", "2"],
-    ] {
-        let out = Command::new(&exe).args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(2));
-        assert!(out.stdout.is_empty());
-    }
+    assert!(
+        !run_cli(tmp.path(), &["verify-while", &bundle, "512"])
+            .status
+            .success()
+    );
+    let exe = tmp.path().join(&bundle).join("program");
+    let flat_cases: Vec<(u64, u64)> = [0, 1, 2, 5, 6, 10, 100, 10_000, 10_000_000]
+        .into_iter()
+        .map(|n| (n, n.div_ceil(3)))
+        .collect();
+    assert_u64_outputs(&exe, &flat_cases);
+    assert_fault_args(
+        &exe,
+        &[
+            &[],
+            &[""],
+            &["-1"],
+            &["10000001"],
+            &["18446744073709551616"],
+            &["1", "2"],
+        ],
+    );
     let nested = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/while_loop_nested.nym"
     );
-    let built_nested = cli(&["build-while-machine", nested, "512"]);
+    let nested_bundle = build_bundle(tmp.path(), "build-while-machine", nested, "512");
     assert!(
-        built_nested.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built_nested.stderr)
-    );
-    let nested_relative = String::from_utf8(built_nested.stdout).unwrap();
-    let nested_bundle = nested_relative.trim();
-    assert!(
-        cli(&["verify-while-machine", nested_bundle, "512"])
+        run_cli(tmp.path(), &["verify-while-machine", &nested_bundle, "512"])
             .status
             .success()
     );
-    let nested_exe = tmp.path().join(nested_bundle).join("program");
-    for n in [0u64, 1, 11, 12, 13, 100, 2_500_000] {
-        let out = Command::new(&nested_exe)
-            .arg(n.to_string())
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{}\n", n.div_ceil(12)).as_bytes());
-    }
-    assert_eq!(
-        Command::new(&nested_exe)
-            .arg("2500001")
-            .output()
-            .unwrap()
-            .status
-            .code(),
-        Some(2)
-    );
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    std::fs::write(&exe, b"#!/bin/sh\necho TAMPERED\n").unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    let hash = String::from_utf8(hash.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = record
-        .lines()
-        .map(|line| {
-            if line.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{line}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let reject = cli(&["verify-while-machine", bundle, "512"]);
-    assert!(!reject.status.success());
-    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
-    assert!(
-        cli(&["verify-while-machine", bundle, "512"])
-            .status
-            .success()
-    );
-    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
-    assert!(
-        !cli(&["verify-while-machine", bundle, "512"])
-            .status
-            .success()
-    );
+    let nested_exe = tmp.path().join(&nested_bundle).join("program");
+    let nested_cases: Vec<(u64, u64)> = [0u64, 1, 11, 12, 13, 100, 2_500_000]
+        .into_iter()
+        .map(|n| (n, n.div_ceil(12)))
+        .collect();
+    assert_u64_outputs(&nested_exe, &nested_cases);
+    assert_fault_args(&nested_exe, &[&["2500001"]]);
+    verify_while_profile_tamper(tmp.path(), "verify-while-machine", &bundle);
 }
 
+/// Verify `build-stack-machine` / `verify-stack-machine` native execution and
+/// forged out-of-frame store rejection on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean"]
 fn stack_machine_native_and_tamper() {
     let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-stack-test").unwrap();
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let src = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/stack_locals.nym"
@@ -1551,119 +1262,44 @@ fn stack_machine_native_and_tamper() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/stack_word_boundary.nym"
     );
-    let built = cli(&["build-stack-machine", src, "512"]);
+    let bundle = build_bundle(tmp.path(), "build-stack-machine", src, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let rel = String::from_utf8(built.stdout).unwrap();
-    let bundle = rel.trim();
-    assert!(
-        cli(&["verify-stack-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-stack-machine", &bundle, "512"])
             .status
             .success()
     );
-    let dir = tmp.path().join(bundle);
-    let exe = dir.join("program");
-    for n in [0u64, 1, 49, 50, 51, 10000000] {
-        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(
-            out.stdout,
-            format!("{}\n", if n < 50 { n + 3 } else { n }).as_bytes()
-        );
-    }
-    for arg in ["-1", "10000001", "18446744073709551616"] {
-        assert_eq!(
-            Command::new(&exe).arg(arg).output().unwrap().status.code(),
-            Some(2)
-        );
-    }
-    let built = cli(&["build-stack-machine", wide, "512"]);
+    let exe = tmp.path().join(&bundle).join("program");
+    let cases: Vec<(u64, u64)> = [0u64, 1, 49, 50, 51, 10_000_000]
+        .into_iter()
+        .map(|n| (n, if n < 50 { n + 3 } else { n }))
+        .collect();
+    assert_u64_outputs(&exe, &cases);
+    assert_fault_args(&exe, &[&["-1"], &["10000001"], &["18446744073709551616"]]);
+    let w = build_bundle(tmp.path(), "build-stack-machine", wide, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let w = String::from_utf8(built.stdout).unwrap();
-    assert!(
-        cli(&["verify-stack-machine", w.trim(), "512"])
+        run_cli(tmp.path(), &["verify-stack-machine", &w, "512"])
             .status
             .success()
     );
-    let large = tmp.path().join(w.trim()).join("program");
-    for n in [0u64, 8, 9, 10, u64::MAX - 1] {
-        let out = Command::new(&large).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(
-            out.stdout,
-            format!("{}\n", if n + 1 < 10 { n } else { n + 1 }).as_bytes()
-        );
-    }
-    assert_eq!(
-        Command::new(&large)
-            .arg(u64::MAX.to_string())
-            .output()
-            .unwrap()
-            .status
-            .code(),
-        Some(2)
-    );
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    let mut mutated = original.clone();
-    let pos = mutated
-        .windows(5)
-        .position(|x| x == [0x48, 0x89, 0x44, 0x24, 8])
-        .unwrap();
-    mutated[pos + 4] = 16; // forged out-of-frame store
-    std::fs::write(&exe, &mutated).unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    let text = String::from_utf8(hash.stdout).unwrap();
-    let hash = text.split_whitespace().next().unwrap();
-    let forged = record
-        .lines()
-        .map(|s| {
-            if s.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{s}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let reject = cli(&["verify-stack-machine", bundle, "512"]);
-    assert!(!reject.status.success());
-    assert!(String::from_utf8_lossy(&reject.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
-    assert!(
-        cli(&["verify-stack-machine", bundle, "512"])
-            .status
-            .success()
-    );
-    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
-    assert!(
-        !cli(&["verify-stack-machine", bundle, "512"])
-            .status
-            .success()
-    );
+    let large = tmp.path().join(&w).join("program");
+    let wide_cases: Vec<(u64, u64)> = [0u64, 8, 9, 10, u64::MAX - 1]
+        .into_iter()
+        .map(|n| (n, if n + 1 < 10 { n } else { n + 1 }))
+        .collect();
+    assert_u64_outputs(&large, &wide_cases);
+    assert_fault_args(&large, &[&[&u64::MAX.to_string()]]);
+    verify_frame_slot_tamper(tmp.path(), "verify-stack-machine", &bundle, 16);
 }
 
+/// Verify `build-frame-machine` / `verify-frame-machine` native execution and
+/// forged out-of-frame store rejection on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean"]
 fn frame_machine_native_and_tamper() {
     let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-frame-test").unwrap();
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let src = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/frame_locals.nym"
@@ -1672,93 +1308,32 @@ fn frame_machine_native_and_tamper() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/frame_boundary.nym"
     );
-    let built = cli(&["build-frame-machine", src, "512"]);
+    let bundle = build_bundle(tmp.path(), "build-frame-machine", src, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let rel = String::from_utf8(built.stdout).unwrap();
-    let bundle = rel.trim();
-    assert!(
-        cli(&["verify-frame-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-frame-machine", &bundle, "512"])
             .status
             .success()
     );
-    let dir = tmp.path().join(bundle);
-    let exe = dir.join("program");
-    for n in [0u64, 1, 49, 50, 1000000] {
-        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{}\n", 3 * n + 17).as_bytes());
-    }
-    assert_eq!(
-        Command::new(&exe)
-            .arg("1000001")
-            .output()
-            .unwrap()
-            .status
-            .code(),
-        Some(2)
-    );
-    let built = cli(&["build-frame-machine", wide, "512"]);
+    let exe = tmp.path().join(&bundle).join("program");
+    let cases: Vec<(u64, u64)> = [0u64, 1, 49, 50, 1_000_000]
+        .into_iter()
+        .map(|n| (n, 3 * n + 17))
+        .collect();
+    assert_u64_outputs(&exe, &cases);
+    assert_fault_args(&exe, &[&["1000001"]]);
+    let w = build_bundle(tmp.path(), "build-frame-machine", wide, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let w = String::from_utf8(built.stdout).unwrap();
-    assert!(
-        cli(&["verify-frame-machine", w.trim(), "512"])
+        run_cli(tmp.path(), &["verify-frame-machine", &w, "512"])
             .status
             .success()
     );
-    let large = tmp.path().join(w.trim()).join("program");
-    for n in [0u64, 8, 49, u64::MAX / 2] {
-        let out = Command::new(&large).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{}\n", n * 2 + 1).as_bytes());
-    }
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    let mut mutated = original.clone();
-    let pos = mutated
-        .windows(5)
-        .position(|x| x == [0x48, 0x89, 0x44, 0x24, 8])
-        .unwrap();
-    mutated[pos + 4] = 40; // out of frame
-    std::fs::write(&exe, &mutated).unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    let text = String::from_utf8(hash.stdout).unwrap();
-    let hash = text.split_whitespace().next().unwrap();
-    let forged = record
-        .lines()
-        .map(|s| {
-            if s.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{s}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let rejected = cli(&["verify-frame-machine", bundle, "512"]);
-    assert!(!rejected.status.success());
-    assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
-    assert!(
-        cli(&["verify-frame-machine", bundle, "512"])
-            .status
-            .success()
-    );
-    std::fs::write(dir.join("loop.lean"), "tampered").unwrap();
-    assert!(
-        !cli(&["verify-frame-machine", bundle, "512"])
-            .status
-            .success()
-    );
+    let large = tmp.path().join(&w).join("program");
+    let wide_cases: Vec<(u64, u64)> = [0u64, 8, 49, u64::MAX / 2]
+        .into_iter()
+        .map(|n| (n, n * 2 + 1))
+        .collect();
+    assert_u64_outputs(&large, &wide_cases);
+    verify_frame_slot_tamper(tmp.path(), "verify-frame-machine", &bundle, 40);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1961,90 +1536,70 @@ fn compiler_dag_source_bound_cli() {
     }
 }
 
+/// Verify E3 native stream bundles, execution results, forged divisor
+/// substitution rejection, and full-scan certificate replay on Linux x86-64.
+///
+/// Topic: tests
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 #[ignore = "requires pinned Lean"]
 fn native_stream_bundle_and_forged_hash_rejection() {
     let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-stream-test").unwrap();
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(tmp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let src = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/native_stream.nym"
     );
-    let built = cli(&["build-stream-machine", src, "512"]);
+    let bundle = build_bundle(tmp.path(), "build-stream-machine", src, "512");
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let rel = String::from_utf8(built.stdout).unwrap();
-    let bundle = rel.trim();
-    assert!(
-        cli(&["verify-stream-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-stream-machine", &bundle, "512"])
             .status
             .success()
     );
-    let dir = tmp.path().join(bundle);
+    let dir = tmp.path().join(&bundle);
     let exe = dir.join("program");
     assert_eq!(std::fs::metadata(&exe).unwrap().len(), 390);
-    for (n, expected) in [
-        (0, 0),
-        (1, 0),
-        (3332, 0),
-        (3333, 11108889),
-        (1000000000, 11108889),
-    ] {
-        let out = Command::new(&exe).arg(n.to_string()).output().unwrap();
-        assert!(out.status.success());
-        assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
-    }
-    for invalid in ["1000000001", "4294967296", "-1", "", "18446744073709551616"] {
-        let out = Command::new(&exe).arg(invalid).output().unwrap();
-        assert_eq!(out.status.code(), Some(2));
-        assert!(out.stdout.is_empty());
-    }
+    assert_u64_outputs(
+        &exe,
+        &[
+            (0, 0),
+            (1, 0),
+            (3332, 0),
+            (3333, 11108889),
+            (1_000_000_000, 11108889),
+        ],
+    );
+    assert_fault_args(
+        &exe,
+        &[
+            &["1000000001"],
+            &["4294967296"],
+            &["-1"],
+            &[""],
+            &["18446744073709551616"],
+        ],
+    );
     assert!(
-        !cli(&["verify-stream-machine", bundle, "389"])
+        !run_cli(tmp.path(), &["verify-stream-machine", &bundle, "389"])
             .status
             .success()
     );
-    let original = std::fs::read(&exe).unwrap();
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    let mut modified = original.clone();
+    let mut modified = std::fs::read(&exe).unwrap();
     let pos = modified
         .windows(10)
         .position(|x| x == [0x48, 0xb9, 0x0f, 0x27, 0, 0, 0, 0, 0, 0])
         .unwrap();
     modified[pos + 2] ^= 1; // same-size divisor substitution
-    std::fs::write(&exe, &modified).unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    let hash = String::from_utf8(hash.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = record
-        .lines()
-        .map(|s| {
-            if s.starts_with("program=") {
-                format!("program={hash}\n")
-            } else {
-                format!("{s}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let denied = cli(&["verify-stream-machine", bundle, "512"]);
-    assert!(!denied.status.success());
-    assert!(String::from_utf8_lossy(&denied.stderr).contains("E_NATIVE_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
+    assert_forged_file_rejected(
+        tmp.path(),
+        "verify-stream-machine",
+        &bundle,
+        "512",
+        "program",
+        &modified,
+        "E_NATIVE_BYTES",
+    );
     assert!(
-        cli(&["verify-stream-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-stream-machine", &bundle, "512"])
             .status
             .success()
     );
@@ -2053,31 +1608,19 @@ fn native_stream_bundle_and_forged_hash_rejection() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/native_stream_full.nym"
     );
-    let built = cli(&["build-stream-machine", full, "512"]);
+    let full_bundle = build_bundle(tmp.path(), "build-stream-machine", full, "512");
+    let full_dir = tmp.path().join(&full_bundle);
     assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    let rel = String::from_utf8(built.stdout).unwrap();
-    let bundle = rel.trim();
-    let dir = tmp.path().join(bundle);
-    assert!(
-        std::fs::read_to_string(dir.join("loop.lean"))
+        std::fs::read_to_string(full_dir.join("loop.lean"))
             .unwrap()
             .contains("theorem stream_full_scan")
     );
     assert!(
-        cli(&["verify-stream-machine", bundle, "512"])
+        run_cli(tmp.path(), &["verify-stream-machine", &full_bundle, "512"])
             .status
             .success()
     );
-    let output = Command::new(dir.join("program"))
-        .arg("10000")
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    assert_eq!(output.stdout, b"0\n");
+    assert_u64_outputs(&full_dir.join("program"), &[(10_000, 0)]);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2160,62 +1703,67 @@ fn ai_kernel_bundle_and_forged_hash_rejection() {
     assert!(cli(&["ai-verify", name, "2048"]).status.success());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Verify compact I/O (`NativeIO.lean`) bundle replay, ELF64 invariants,
+/// forged `io.lean` proof-hash rejection, missing certificate rejection, and
+/// stale manifest rejection across all host platforms.
+///
+/// Topic: tests
 #[test]
-#[ignore = "requires pinned Lean and Linux x86-64"]
+#[ignore = "requires pinned Lean"]
 fn compact_io_bundle_replay_and_forged_proof_hash() {
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-io-bundle").unwrap();
     let source = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/stack_locals.nym"
     );
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
-    let build = cli(&["build-stack-machine", source, "512"]);
+    let name = build_bundle(temp.path(), "build-stack-machine", source, "512");
+    let dir = temp.path().join(&name);
     assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
+        !std::fs::read(dir.join("program.nym"))
+            .unwrap()
+            .contains(&b'\r')
     );
-    let name = String::from_utf8(build.stdout).unwrap();
-    let name = name.trim();
-    let dir = temp.path().join(name);
+    niyam_proof::validate_direct_elf64(&std::fs::read(dir.join("program")).unwrap(), 512).unwrap();
     let io = dir.join("io.lean");
     let proof = std::fs::read_to_string(&io).unwrap();
     assert!(proof.contains("theorem exact_io_decode"));
     assert!(proof.contains("theorem parser_ok"));
     assert!(proof.contains("theorem printer_ok"));
-    assert!(cli(&["verify-stack-machine", name, "512"]).status.success());
-    let manifest = dir.join("manifest.txt");
-    let recorded = std::fs::read_to_string(&manifest).unwrap();
-    // A forged I/O certificate and matching local hash cannot substitute.
-    std::fs::write(&io, "tampered").unwrap();
-    let hash = Command::new("sha256sum").arg(&io).output().unwrap();
-    let hash = String::from_utf8(hash.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = recorded
-        .lines()
-        .map(|line| {
-            if line.starts_with("io.lean=") {
-                format!("io.lean={hash}\n")
-            } else {
-                format!("{line}\n")
-            }
-        })
-        .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    assert!(!cli(&["verify-stack-machine", name, "512"]).status.success());
-    // Older bundles and missing certificates fail closed.
+    assert!(
+        run_cli(temp.path(), &["verify-stack-machine", &name, "512"])
+            .status
+            .success()
+    );
+    assert_forged_file_rejected(
+        temp.path(),
+        "verify-stack-machine",
+        &name,
+        "512",
+        "io.lean",
+        b"tampered",
+        "",
+    );
     std::fs::remove_file(&io).unwrap();
-    assert!(!cli(&["verify-stack-machine", name, "512"]).status.success());
+    assert!(
+        !run_cli(temp.path(), &["verify-stack-machine", &name, "512"])
+            .status
+            .success()
+    );
     std::fs::write(&io, proof).unwrap();
-    std::fs::write(&manifest, recorded).unwrap();
-    assert!(cli(&["verify-stack-machine", name, "512"]).status.success());
+    assert_stale_manifest_rejected(
+        temp.path(),
+        "verify-stack-machine",
+        &name,
+        "512",
+        "niyam-stack-machine-v2",
+        "niyam-stack-machine-v1",
+        false,
+    );
+    assert!(
+        run_cli(temp.path(), &["verify-stack-machine", &name, "512"])
+            .status
+            .success()
+    );
 }
 
 /// Checks that `niyam build` fails closed with `E_TARGET` on non-Linux x86-64 hosts
@@ -2240,4 +1788,195 @@ fn strict_native_build_fails_closed_on_non_linux_target() {
     assert!(!output.status.success(), "expected non-Linux build to fail");
     assert!(stderr.contains("E_TARGET"), "stderr: {stderr}");
     assert!(!temp.path().join("target/niyam").exists());
+}
+
+/// Verify E4 parallel `dag-run` worker-count parity, cycle and worker-bound
+/// rejections, and E6 `stream-partition` deterministic output parity and
+/// quota rejections across all platforms.
+///
+/// Topic: tests
+#[test]
+fn r9_execution_bounds_parallel_dag_and_distributed_merge() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-r9-cli").unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    // Wide 8-branch level graph exercises bounded multi-worker parallel dispatch.
+    let mut wide = String::from("nodes 10\nnode 0 3\nnode 9 1\n");
+    for i in 1..=8 {
+        wide.push_str(&format!("node {i} {i}\nedge 0 {i}\nedge {i} 9\n"));
+    }
+    let wide_path = tmp.path().join("wide.nydag");
+    std::fs::write(&wide_path, wide).unwrap();
+    let seq = invoke(&["dag-run", wide_path.to_str().unwrap()]);
+    assert!(
+        seq.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seq.stderr)
+    );
+    for workers in ["1", "2", "4", "8"] {
+        let par = invoke(&["dag-run", wide_path.to_str().unwrap(), workers]);
+        assert!(
+            par.status.success(),
+            "{}",
+            String::from_utf8_lossy(&par.stderr)
+        );
+        assert_eq!(par.stdout, seq.stdout);
+    }
+    // Worker bounds rejected fail-closed.
+    for bad in ["0", "65"] {
+        let out = invoke(&["dag-run", wide_path.to_str().unwrap(), bad]);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+    // Cyclic graph rejected fail-closed with E_DAG_CYCLE.
+    let cycle_path = tmp.path().join("cycle.nydag");
+    std::fs::write(
+        &cycle_path,
+        "nodes 2\nnode 0 1\nnode 1 2\nedge 0 1\nedge 1 0\n",
+    )
+    .unwrap();
+    let cycle = invoke(&["dag-run", cycle_path.to_str().unwrap(), "2"]);
+    assert!(!cycle.status.success());
+    assert!(String::from_utf8_lossy(&cycle.stderr).contains("E_DAG_CYCLE"));
+
+    // E6 stream-partition matches stream-square across partition counts K.
+    for k in ["1", "2", "4", "8", "16"] {
+        let dist = invoke(&["stream-partition", "1", "50000", "9999", k]);
+        assert!(
+            dist.status.success(),
+            "{}",
+            String::from_utf8_lossy(&dist.stderr)
+        );
+        assert_eq!(dist.stdout, b"11108889\n");
+        assert!(String::from_utf8_lossy(&dist.stderr).contains("SHA-256 receipts verified"));
+    }
+    for bad in [
+        ["stream-partition", "1", "50000", "9999", "0"],
+        ["stream-partition", "1", "50000", "9999", "65"],
+        ["stream-partition", "1", "50000", "0", "4"],
+        ["stream-partition", "1", "4294967296", "9999", "4"],
+    ] {
+        let out = invoke(&bad);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}
+
+/// Verify `r9-certify` fails closed with `E_PROOF_TOOL` when `NIYAM_LEAN` is
+/// missing or unpinned across all four r9 Lean models.
+///
+/// Topic: tests
+#[test]
+fn r9_certificates_reject_without_pinned_lean() {
+    for target in ["exec-graph", "dag", "stream", "opt"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .env("NIYAM_LEAN", "/no/such/niyam-lean")
+            .args(["r9-certify", target])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "expected failure for {target}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("E_PROOF_TOOL"),
+            "stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// Replay all four r9 Lean 4 certificate targets through the real `niyam` CLI
+/// against checksum-pinned `NIYAM_LEAN`.
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn r9_certificates_replay_all_four_models() {
+    for target in ["exec-graph", "dag", "stream", "opt"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_niyam"))
+            .args(["r9-certify", target])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "r9-certify {target} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).starts_with("PASS:"),
+            "stdout={}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+}
+
+/// Cross-platform E3 native-stream bundle replay, ELF64 header/budget check,
+/// forged-hash rejection, and stale/CRLF manifest rejection (no Linux ELF
+/// execution required so Windows/macOS hosts verify every proof gate).
+///
+/// Topic: tests
+#[test]
+#[ignore = "requires pinned Lean"]
+fn native_stream_portable_bundle_replay_and_tamper() {
+    let tmp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-stream-port").unwrap();
+    let src = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/native_stream.nym"
+    );
+    let bundle = build_bundle(tmp.path(), "build-stream-machine", src, "512");
+    assert!(
+        run_cli(tmp.path(), &["verify-stream-machine", &bundle, "512"])
+            .status
+            .success()
+    );
+    let exe = tmp.path().join(&bundle).join("program");
+    let raw = std::fs::read(&exe).unwrap();
+    assert_eq!(raw.len(), 390);
+    assert!(niyam_proof::validate_direct_elf64(&raw, 512).is_ok());
+    assert!(
+        !run_cli(tmp.path(), &["verify-stream-machine", &bundle, "389"])
+            .status
+            .success()
+    );
+    let mut modified = raw;
+    let pos = modified
+        .windows(10)
+        .position(|x| x == [0x48, 0xb9, 0x0f, 0x27, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    modified[pos + 2] ^= 1;
+    assert_forged_file_rejected(
+        tmp.path(),
+        "verify-stream-machine",
+        &bundle,
+        "512",
+        "program",
+        &modified,
+        "E_NATIVE_BYTES",
+    );
+    let manifest_path = tmp.path().join(&bundle).join("manifest.txt");
+    let orig_manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    std::fs::write(&manifest_path, orig_manifest.replace('\n', "\r\n")).unwrap();
+    let crlf_denied = run_cli(tmp.path(), &["verify-stream-machine", &bundle, "512"]);
+    assert!(!crlf_denied.status.success());
+    assert!(String::from_utf8_lossy(&crlf_denied.stderr).contains("E_MANIFEST"));
+    std::fs::write(&manifest_path, orig_manifest).unwrap();
+    assert!(
+        run_cli(tmp.path(), &["verify-stream-machine", &bundle, "512"])
+            .status
+            .success()
+    );
+
+    let full = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/native_stream_full.nym"
+    );
+    let full_bundle = build_bundle(tmp.path(), "build-stream-machine", full, "512");
+    assert!(
+        std::fs::read_to_string(tmp.path().join(&full_bundle).join("loop.lean"))
+            .unwrap()
+            .contains("theorem stream_full_scan")
+    );
 }
