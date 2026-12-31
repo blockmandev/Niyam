@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB3PY71BEK64ZGX1705DQRFZ`
-- **Timestamps:** created `2026-12-30T14:51:17.592502400+00:00` · updated `2026-12-30T22:12:15.572499700+00:00`
+- **Timestamps:** created `2026-12-30T14:51:17.592502400+00:00` · updated `2026-12-31T21:07:40.532819600+00:00`
 
 ## Goal
 
@@ -15,7 +15,9 @@ Earlier orchestration runs already completed and accepted shared contract alignm
 
 ## Task Nodes
 
-- `task-1` [pending] (task) Repair cross-platform proof hygiene in crates and proofs · owner: `antigravity` · updated: `2026-12-30T14:51:17.592502400+00:00`
-- `task-2` [pending] (task) Verify indexed ternary stream modes and unpacked matvec oracle · owner: `antigravity` · updated: `2026-12-30T14:51:17.592502400+00:00`
-- `task-3` [pending] (task) Define r7 r9 r10 acceptance gates and orphan review inventory · owner: `antigravity` · updated: `2026-12-30T14:51:17.592502400+00:00`
-- `task-4` [pending] (task) Run combined M1 M2 M8 gate audit and synchronize handover · owner: `antigravity` · updated: `2026-12-30T14:51:17.592502400+00:00`
+- `task-1` [done] (task) Repair cross-platform proof hygiene in crates and proofs · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`
+- `task-2` [done] (task) Verify indexed ternary stream modes and unpacked matvec oracle · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`
+- `task-3` [done] (task) Define r7 r9 r10 acceptance gates and orphan review inventory · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`
+- `task-4` [done] (task) Run combined M1 M2 M8 gate audit and synchronize handover · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`
+- `task-5` [done] (task) Gate Linux-only ELF tests in cli.rs for cross-platform ignored suite · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`
+- `task-6` [done] (task) Record verified m1 closeout evidence in ROADMAP.md and CHANGELOG.md · owner: `antigravity` · started: `2026-12-31T21:07:40.532819600+00:00` · completed: `2026-12-31T21:07:40.532819600+00:00`

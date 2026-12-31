@@ -1,9 +1,9 @@
 # Complete Niyam Milestone m2: r7 Verified Direct ELF Backend and r9 Execution Scalability (`01MB4D496TB9H6CFWK868X66FV`)
 
-- **Stage:** `implement` · **Status:** `active`
+- **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MB4D496TB9H6CFWK868X66FV`
-- **Timestamps:** created `2026-12-30T21:19:05.051758700+00:00` · updated `2026-12-30T21:19:05.051758700+00:00`
+- **Timestamps:** created `2026-12-30T21:19:05.051758700+00:00` · updated `2026-12-31T21:07:40.469467+00:00`
 
 ## Goal
 
@@ -15,7 +15,7 @@ Milestone m1 (M1, M2, and M8) and the r7 and r9 acceptance-gate definitions are 
 
 ## Task Nodes
 
-- `task-1` [pending] (task) Complete r7 M6-M7 verified direct ELF64 backend and lowering correspondence proofs · owner: `antigravity` · updated: `2026-12-30T21:19:05.051758700+00:00`
-- `task-2` [pending] (task) Prove r9 E4-E6 Lean 4 scalability certificates and build reproducible P1 benchmarks · owner: `antigravity` · updated: `2026-12-30T21:19:05.051758700+00:00`
-- `task-3` [pending] (task) Integrate r9 E1-E6 bounded execution, proof-producing optimization, and native stream CLI · owner: `antigravity` · updated: `2026-12-30T21:19:05.051758700+00:00`
-- `task-4` [pending] (task) Verify combined m2 gates, audit TCB boundaries, and record closeout evidence · owner: `antigravity` · updated: `2026-12-30T21:19:05.051758700+00:00`
+- `task-1` [done] (task) Complete r7 M6-M7 verified direct ELF64 backend and lowering correspondence proofs · owner: `antigravity` · started: `2026-12-31T21:07:40.469467+00:00` · completed: `2026-12-31T21:07:40.469467+00:00`
+- `task-2` [done] (task) Prove r9 E4-E6 Lean 4 scalability certificates and build reproducible P1 benchmarks · owner: `antigravity` · started: `2026-12-31T21:07:40.469467+00:00` · completed: `2026-12-31T21:07:40.469467+00:00`
+- `task-3` [done] (task) Integrate r9 E1-E6 bounded execution, proof-producing optimization, and native stream CLI · owner: `antigravity` · started: `2026-12-31T21:07:40.469467+00:00` · completed: `2026-12-31T21:07:40.469467+00:00`
+- `task-4` [done] (task) Verify combined m2 gates, audit TCB boundaries, and record closeout evidence · owner: `antigravity` · started: `2026-12-31T21:07:40.469467+00:00` · completed: `2026-12-31T21:07:40.469467+00:00`

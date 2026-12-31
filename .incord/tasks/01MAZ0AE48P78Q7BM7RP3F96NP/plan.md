@@ -3,7 +3,7 @@
 - **Stage:** `done` · **Status:** `done`
 - **Project:** `niyam` (`D:\Projects\niyam`)
 - **Orchestrator run:** `01MAZ0AE48P78Q7BM7RP3F96NP`
-- **Timestamps:** created `2026-12-28T18:59:03.056973800+00:00` · updated `2026-12-30T22:13:44.332759800+00:00`
+- **Timestamps:** created `2026-12-28T18:59:03.056973800+00:00` · updated `2026-12-31T21:07:40.804467100+00:00`
 
 ## Goal
 
@@ -15,8 +15,8 @@ Complete the outstanding onboarding checks, then finish M1 language verification
 
 ## Task Nodes
 
-- `setup` [pending] (task) Finish onboarding and verify the baseline · owner: `codex` · updated: `2026-12-28T18:59:03.056973800+00:00`
-- `m1` [pending] (task) M1 typed programs and modular proofs · owner: `codex` · updated: `2026-12-28T18:59:03.056973800+00:00`
-- `m2` [pending] (task) M2 ownership and cleanup proofs · owner: `codex` · updated: `2026-12-28T18:59:03.056973800+00:00`
-- `m8` [pending] (task) M8 native memory and branch cleanup · owner: `codex` · updated: `2026-12-28T18:59:03.056973800+00:00`
-- `verify` [pending] (task) Independently verify the combined result · owner: `codex` · updated: `2026-12-28T18:59:03.056973800+00:00`
+- `task-1` [done] (task) Finish onboarding and verify the baseline · owner: `codex` · started: `2026-12-31T21:07:40.804467100+00:00` · completed: `2026-12-31T21:07:40.804467100+00:00`
+- `task-2` [in_review] (task) M1 typed programs and modular proofs · owner: `codex` · updated: `2026-12-31T21:07:40.804467100+00:00`
+- `task-3` [failed] (task) M2 ownership and cleanup proofs · owner: `codex` · updated: `2026-12-31T21:07:40.804467100+00:00`
+- `task-4` [done] (task) M8 native memory and branch cleanup · owner: `codex` · started: `2026-12-31T21:07:40.804467100+00:00` · completed: `2026-12-31T21:07:40.804467100+00:00`
+- `task-5` [done] (task) Independently verify the combined result · owner: `codex` · started: `2026-12-31T21:07:40.804467100+00:00` · completed: `2026-12-31T21:07:40.804467100+00:00`
