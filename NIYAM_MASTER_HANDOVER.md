@@ -56,13 +56,14 @@ Verified on Windows x86-64 (`Windows_NT`, `Intel64 Family 6 Model 167 Stepping 1
 |---|---|---|
 | `cargo fmt --all -- --check` | Workspace | Exit 0 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Workspace (zero warnings) | Exit 0 |
-| `cargo test --workspace --locked` | Workspace (includes `tests/r7_direct_elf.rs` and `compact/portable_heap_tests.rs`) | Exit 0 — **97 passed, 0 failed, 39 ignored** (zero m1 regressions) |
+| `cargo test --workspace --locked` | Workspace (includes `scalability.rs`, `tests/r7_direct_elf.rs`, and `compact/portable_heap_tests.rs`) | Exit 0 — **110 passed, 0 failed, 42 ignored** (zero m1 regressions) |
 | `tiny_proof_budget_and_tamper_gate` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`176.72s`) |
 | `native_checked_profiles_and_replay` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`493.72s`) |
 | `compact_input_proof_replay_and_tamper_rejection` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`112.05s`) |
 | `compact_io_bundle_replay_and_forged_proof_hash` (r7 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`41.97s`) |
-| `execution_graph_and_stream_commands` (r9 CLI) | Windows x86-64 | Exit 0 — **1 passed** (`0.10s`) |
+| `execution_graph_and_stream_commands` (r9 CLI) | Windows x86-64 | Exit 0 — **1 passed** (`0.41s`) |
 | `compiler_dag_source_bound_cli` (r9 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`18.31s`) |
+| `r9_certificates_replay_all_four_models` & `native_stream_portable_bundle_replay_and_tamper` (r9 CLI) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **2 passed** (`68.75s` and `35.89s`, plus all 4 `niyam r9-certify` checks) |
 | `native_stream::tests::exact_decoder_and_tamper` (r9 proof unit) | Windows x86-64 + pinned Lean `4.19.0` | Exit 0 — **1 passed** (`19.65s`) |
 | `native_stream_bundle_and_forged_hash_rejection` (r9 CLI) | `#[cfg(all(target_os = "linux", target_arch = "x86_64"))]` | **`SKIP_HOST_CAPABILITY`** on Windows (`0 passed; 0 failed; 20 filtered out`, exit 0); runs on pinned Linux x86-64 runner per [docs/VERIFICATION.md](docs/VERIFICATION.md) |
 | m1 zero-regression Lean checks (`Core.lean`, `Memory.lean`, `HeapMachine.lean`) | Pinned Lean `4.19.0` | Exit 0 — `13`, `151`, `70` axiom-free (0 depends) |
