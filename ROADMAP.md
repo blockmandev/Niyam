@@ -6,9 +6,9 @@ No calendar promises. Each milestone is gated by implementation, tests, evidence
 
 Review language specification, architecture, memory/security and interoperability models; agree on license, repository layout and naming. Resolve normative conflicts; log decisions. Acceptance: specification versioned, v0.1 scope explicit, trust claims accurately bounded.
 
-## M1 — minimal deterministic language (v0.1, in progress)
+## M1 — minimal deterministic language (v0.1, done per owner decision; see docs/ROADMAP.md)
 
-First implementation slices: checked reference evaluation, closed-main source-model proofs and proof-gated constant-result native emission, then universal interval-based numeric helper theorems and guarded main calls. Full function quantification beyond the supported interval fragment, modular helper calls, contract literals beyond U64, canonical typed IR and formal lowering correspondence remain open. Do not mark M1 complete until the full acceptance gate below is met.
+First implementation slices: checked reference evaluation, closed-main source-model proofs and proof-gated constant-result native emission, then universal interval-based numeric helper theorems and guarded main calls. Per owner decision recorded in `docs/ROADMAP.md`, `m1` (`M1`, `M2`, `M8`) is marked **done** (30 December 2026); managed Linux x86-64 native ELF execution branches remain tracked under `r7` (`M6`–`M7`) and pinned Linux P1 hardware telemetry (`>= 15` samples) remains tracked under `r9` (`E1`–`E6`) before final `r10` closeout and `M3`–`M5`. Do not claim full function quantification beyond the supported fragment or full machine-code verification until those proofs exist.
 
 - Implement span-aware lexer/parser, resolver and type checker (U64, Bool, functions, immutable bindings and conditionals).
 - Canonical typed IR and checked reference evaluator. Reject recursion/call cycles and unsupported syntax.
@@ -18,9 +18,9 @@ First implementation slices: checked reference evaluation, closed-main source-mo
 
 Acceptance fixtures: square(5)=25; add1(41)=42; Bool result; branch-guarded division; short-circuit invalid RHS not reached; reject wrong type, duplicate name, missing function, recursive call graph, false postcondition, unguarded overflow/underflow/divide by zero, callee precondition violation, false main precondition, malformed/missing certificate, solver failure and stale cache. Test interpreter vs compiled outputs across boundary values and generated supported programs. Verify build fails without fresh proofs and that artifacts record trusted Rust backend. Publish proof statements and remaining gaps. No heap/IO/async/imports, no end-to-end verified binary claim.
 
-## M2 — ownership (v0.2, experimental slice in progress)
+## M2 — ownership (v0.2, done per owner decision; see docs/ROADMAP.md)
 
-M2.1 implements a separate closed resource-trace checker and axiom-free accounting/prefix-budget proofs; see MEMORY_PROTOTYPE.md. Native allocator correspondence, control-flow cleanup, all token preservation theorems and full syntax integration remain open. M1 is not yet complete.
+M2.1 implements a separate closed resource-trace checker and axiom-free accounting/prefix-budget proofs in `proofs/Memory.lean` (151 axiom-free theorems); see MEMORY_PROTOTYPE.md. Per owner decision recorded in `docs/ROADMAP.md`, `m1` (`M1`, `M2`, `M8`) is marked **done** while native allocator correspondence, surface `.nym` ownership syntax, and full control-flow cleanup correspondence remain explicitly bounded in the TCB and tracked for future milestones.
 
 Formalize bounded buffers, linear owners, transfer/release, scoped borrows and explicit failure cleanup. Prove relevant preservation and scoped cleanup properties; test all negative fixtures in MEMORY_MODEL.md. Add capability groundwork. Gate on tested/proved invariants of the supported model, not a blanket guarantee.
 
@@ -112,19 +112,34 @@ After core, ownership and effects milestones, investigate a restricted determini
 
 Versioned language compatibility policy; independent security review; clear runtime/dependency trust coverage; repeatable release pipeline, documented standard library and interop subset; reproducible proof/benchmark artifacts. Publish known limitations. No 100% security claim.
 
-## AI track — parallel to execution/scalability
+## AI track — parallel to execution/scalability (r10 internal workload selected)
 
-AI1: implemented direct native packed ternary matvec with single-core
-scalar/AVX2 CPU dispatch, source-bound concrete shape certificate,
-experimental signed arithmetic model, exact regeneration and reproducible
-same-input native/Rust kernel benchmark. See AI_KERNEL.md.
-AI2: verified SIMD correspondence, multicore and cache-aware scheduling,
-additional CPU kernels, direct external kernel comparison.
-AI3: quantized tensor primitives, normalization, attention, RoPE,
-bounded KV cache, tokenizer and model loading.
-AI4: real-model reference parity, actual tokens/s, RSS, and accuracy
-benchmarks; AI5: verified speculative decoding and hardware variants.
-No full model inference or quantum computation is implemented in AI1.
+Per owner decision, `m1` (`M1`, `M2`, `M8`) and `m2` (`r7`, `r9`) remain marked **done** while **managed Linux x86-64 native ELF execution under `r7` (`M6`–`M7`)** and **pinned Linux P1 hardware telemetry (`>= 15` samples) under `r9` (`E1`–`E6`)** are tracked as explicit prerequisites before final `r10` gate closeout and `M3`–`M5`.
+
+### Selected `r10` workload — experimental synthetic ternary inference
+
+The internally selected `r10` workload is **experimental synthetic ternary inference** (bounded research formats and kernels), composed of three existing baselines:
+
+1. **AI1 packed ternary matvec kernel baseline** (`AI_KERNEL.md`, `examples/ternary_matvec.nym`, `crates/niyam-cli/src/ai.rs`, `crates/niyam-proof/src/ternary.rs`): hand-authored direct-ELF64 x86-64 template (`crates/niyam-cli/src/ai/ternary.S` / `ternary.hex`) patched with 9 bounded `u32` metadata fields and certified by the axiom-free concrete shape theorem `NiyamGenerated.program_ok` plus 8 pinned `NiyamTernary.*` standard-axiom theorems.
+2. **AI10 `NYMMDL01` synthetic multi-layer checkpoint baseline** (`AI_MODEL.md`, `benchmarks/ternary-transformer.rs`, `benchmarks/ternary-model.py`): bounded research binary format (24-byte header, byte tokenizer vocab 258, 1–8 layers, dimension 8–1024 divisible by 8, context 1–256, 32 MiB cap, optional lossy INT8 KV cache validated separately against `f32`).
+3. **Indexed session and sparse stream modes** (`benchmarks/ternary-session.rs` via `benchmarks/ternary-sparse.rs` `main`): persistent `stream-<mode>` and per-token `stream-fixed-<mode>` modes (accepting `rows` and `cols` in `1..=8192`, `tokens` in `1..=128`, `workers` in `1..=8` or `auto`, optional weight byte `cap`), backed by the AI5–AI8 sparse/blocked/parallel/tuning benchmarks.
+
+### Execution-layer boundary and non-claims
+
+- **Compiler-generated Niyam code vs. Rust host wrappers:** The strict Niyam compiler (`niyam-core`, `niyam-proof`, `niyam-codegen`) does **not** currently emit ternary tensor inference programs. `AI1` patches a hand-authored direct-ELF64 machine-code template (not lowered from ordinary scalar `.nym` IR). `AI2`–`AI10+` (`benchmarks/ternary-sparse.rs`, `benchmarks/ternary-session.rs`, `benchmarks/ternary-parallel.rs`, `benchmarks/ternary-tune.rs`, `benchmarks/pack5-simd.rs`, `benchmarks/ternary-transformer.rs`, `benchmarks/ternary-model.py`) execute in **standalone Rust host wrappers** outside the Cargo workspace. Do not report Rust-hosted benchmark throughput as compiler-generated Niyam performance.
+- **Non-claims:** Not production trained-model serving, not GGUF/safetensors compatibility, not BitNet/llama.cpp parity, not full machine-code verification, and no natural-language quality or real-model accuracy claims.
+- **Lean `4.19.0` proof coverage & TCB:** All 9 ternary proof files (`proofs/TernaryKernel.lean`, `proofs/TernaryModel.lean`, `proofs/TernaryParallel.lean` concatenated after `proofs/ExecutionGraph.lean`, `proofs/TernarySession.lean`, `proofs/TernaryTransformer.lean`, `proofs/TernaryTune.lean`, `proofs/Pack5SIMD.lean`, `proofs/Pack5Blocked.lean`, `proofs/SparseTernary.lean`) carry 78 checked theorems (27 axiom-free, 51 standard-axiom `propext`/`Quot.sound`/`Classical.choice`, zero `sorryAx`/`Lean.ofReduceBool`/custom axioms). Host Rust wrappers and SIMD/AVX2/VNNI/VBMI intrinsics, x86/AVX2 ISA semantics, allocator and OS thread scheduling, `f32` rounding, INT8 KV quantization error, and unauthenticated checkpoint provenance remain explicitly in the TCB. See `AI_KERNEL.md`, `AI_MODEL.md`, `docs/ROADMAP.md`, `docs/VERIFICATION.md`, and `docs/SECURITY.md`.
+
+### Sub-milestone summary
+
+AI1: implemented direct native packed ternary matvec with single-core scalar/AVX2 CPU dispatch, source-bound concrete shape certificate, experimental signed arithmetic model, exact regeneration and reproducible same-input native/Rust kernel benchmark. See AI_KERNEL.md.
+AI2: packing research (`AI_RESEARCH.md`).
+AI3–AI4: five-trit SIMD and cache-aware blocked lookup (`AI_SIMD.md`, `AI_BLOCKED.md`).
+AI5: lossless sparse group/sign-mask ternary research (`AI_SPARSE.md`).
+AI6–AI8: shared-weight multicore matvec, bounded hardware-aware tuning, and reusable `stream-*`/`stream-fixed-*` sessions (`AI_PARALLEL.md`, `AI_TUNING.md`, `AI_SESSION.md`).
+AI9: functional synthetic single ternary transformer block (`AI_TRANSFORMER.md`).
+AI10: bounded synthetic `NYMMDL01` multi-layer checkpoint inference with `f32`/INT8 KV cache (`AI_MODEL.md`).
+AI10+: future real trained-model format conversion, verified lowering, speculative decoding, and external parity benchmarking remain planned; no full production model serving or quantum computation is implemented.
 
 ## IO1 — M8 compact backend hardening
 

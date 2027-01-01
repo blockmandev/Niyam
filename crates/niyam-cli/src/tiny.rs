@@ -10,15 +10,36 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Convenience boxed error result for direct-ELF tiny bundle helpers.
+///
+/// Topic: direct ELF bundle verification
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+/// Fixed ELF64 file header byte size.
+///
+/// Topic: direct ELF bundle verification
 const HEADER: u64 = 64;
+/// Fixed ELF64 program header entry byte size.
+///
+/// Topic: direct ELF bundle verification
 const PHDR: u64 = 56;
+/// Fixed ELF64 entry point immediately following the file header and two PHDRs.
+///
+/// Topic: direct ELF bundle verification
 pub(crate) const ENTRY: u64 = HEADER + 2 * PHDR;
+/// Maximum permitted tiny direct-ELF64 executable byte size.
+///
+/// Topic: direct ELF bundle verification
 const MAX_BINARY: u64 = 512;
+/// Bundle files whose SHA-256 digests are recorded in `manifest.txt`.
+///
+/// Topic: direct ELF bundle verification
 const FILES: [&str; 4] = ["program.nym", "proof.lean", "size.lean", "program"];
 
-// ET_DYN with no interpreter, relocation or writable executable segment.
-// The entry uses RIP-relative addressing, so no fixed load address is required.
+/// Emit a position-independent Linux x86-64 `ET_DYN` ELF64 image printing one
+/// verified closed `Value` and exiting `0` iff all bytes were written; called
+/// by `build`, `verify`, and unit tests.
+///
+/// Topic: direct ELF bundle verification
 fn image(value: Value) -> Vec<u8> {
     let payload = format!("{value}\n");
     // write(1, message, payload.len()); exit(0 iff exactly that many bytes written).
@@ -42,6 +63,11 @@ fn image(value: Value) -> Vec<u8> {
     elf(&code)
 }
 
+/// Wrap raw position-independent x86-64 machine code in a minimal `ET_DYN`
+/// ELF64 image with one RX `PT_LOAD` and one RW `PT_GNU_STACK` header; called
+/// across `niyam-cli` direct-ELF emitters (`tiny`, `ai`, `compact`, etc.).
+///
+/// Topic: direct ELF bundle verification
 pub(crate) fn elf(code: &[u8]) -> Vec<u8> {
     let size = ENTRY + code.len() as u64;
 
@@ -84,6 +110,9 @@ pub(crate) fn elf(code: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Parse an unsigned decimal byte budget CLI argument; called by `commands`.
+///
+/// Topic: direct ELF bundle verification
 pub fn budget(arg: &std::ffi::OsStr) -> Result<u64> {
     let s = arg
         .to_str()
@@ -93,13 +122,6 @@ pub fn budget(arg: &std::ffi::OsStr) -> Result<u64> {
     }
     s.parse()
         .map_err(|_| "E_BINARY_BUDGET: invalid U64 limit".into())
-}
-
-pub(crate) fn target() -> Result<()> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return Err("E_TARGET: tiny backend requires Linux x86-64".into());
-    }
-    Ok(())
 }
 
 /// Normalize CRLF and bare CR line endings to canonical LF so direct-ELF bundle
@@ -135,6 +157,10 @@ pub(crate) fn check_manifest_header(dir: &Path, expected_version: &str) -> Resul
     Ok(text)
 }
 
+/// Read a regular tiny ELF64 binary bounded by `MAX_BINARY`; called by `build`
+/// and `verify`.
+///
+/// Topic: direct ELF bundle verification
 pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     regular_file(path, MAX_BINARY)?;
     let mut data = Vec::new();
@@ -147,6 +173,10 @@ pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Render the canonical LF `niyam-tiny-v1` manifest with SHA-256 digests for
+/// `FILES`; called by `build` and `verify`.
+///
+/// Topic: direct ELF bundle verification
 fn manifest(dir: &Path, length: usize, budget: u64) -> Result<String> {
     let mut s = format!(
         "niyam-tiny-v1\nverification=source-model-and-exact-byte-count\nbackend=direct-elf-constant-result-trusted\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={length}\nbudget={budget}\n"
@@ -230,6 +260,10 @@ pub fn verify(dir: &Path, budget: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verify exact byte length, ELF64 headers, W^X segment flags, and embedded
+    /// payloads for representative `U64` and `Bool` values.
+    ///
+    /// Topic: tests
     #[test]
     fn exact_image_layout_and_payload() {
         let a = image(Value::U64(42));
@@ -244,6 +278,9 @@ mod tests {
         assert_eq!(image(Value::U64(u64::MAX)).len(), 240);
         assert!(image(Value::Bool(false)).ends_with(b"false\n"));
     }
+    /// Verify `budget` rejects empty, signed, suffixed, and overflowing inputs.
+    ///
+    /// Topic: tests
     #[test]
     fn invalid_budgets() {
         for invalid in ["", "-1", "+1", "1kb", "18446744073709551616"] {

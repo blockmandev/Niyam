@@ -68,9 +68,21 @@ use std::{
 };
 pub use ternary::check_ternary_shape;
 
+/// Embedded canonical Lean 4 core model checked alongside generated certificates.
+///
+/// Topic: proof checking
 const MODEL: &str = include_str!("../../../proofs/Core.lean");
+/// Expected Lean version substring required from the pinned `NIYAM_LEAN` binary.
+///
+/// Topic: proof checking
 const LEAN_VERSION: &str = "version 4.19.0,";
+/// Expected Lean git commit prefix required from the pinned `NIYAM_LEAN` binary.
+///
+/// Topic: proof checking
 const LEAN_COMMIT: &str = "6caaee842e94";
+/// Exact axiom-free report line required for `NiyamGenerated.program_ok`.
+///
+/// Topic: proof checking
 const AXIOM_REPORT: &str = "'NiyamGenerated.program_ok' does not depend on any axioms";
 /// Maximum wall-clock duration allowed for a single Lean checker invocation.
 ///
@@ -88,6 +100,9 @@ const MAX_TOOL_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 ///
 /// Topic: strict source proof lowering
 const MAX_PROOF_BYTES: usize = 524_288;
+/// Monotonic counter used to give concurrent temporary Lean files unique names.
+///
+/// Topic: proof checking
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// Construct a zero-span diagnostic for proof-gate failures; called across `niyam-proof`.
@@ -736,11 +751,13 @@ fn satisfies_propext_only(stdout: &str, theorem: &str) -> bool {
     }
     matched
 }
-/// Validate raw Lean checker output against strict axiom-free reports, the
-/// restricted `propext`-only theorem allowlist, and fail-closed `sorry` and
-/// unlisted-axiom guards.
+/// Validate raw Lean checker output against exact pinned reports in
+/// `strict_reports`, the restricted `propext`-only theorem allowlist in
+/// `propext_theorems`, and fail-closed `sorry`, `sorryAx`, and unlisted-axiom
+/// guards.
 ///
-/// Called by `check_reports_policy` and unit tests in
+/// Called by `check_reports_policy`, unit tests in
+/// `tests::pinned_axiom_report_policy_accepts_exact_and_rejects_sorry`, and
 /// `scalability::tests::propext_only_policy_rejects_disallowed_axioms`.
 /// Delegates per-theorem checks to `satisfies_propext_only`.
 ///
@@ -751,7 +768,14 @@ fn validate_lean_output_policy(
     strict_reports: &[&str],
     propext_theorems: &[&str],
 ) -> bool {
-    if stdout.contains("declaration uses 'sorry'") || stderr.contains("declaration uses 'sorry'") {
+    if stdout.contains("declaration uses 'sorry'")
+        || stderr.contains("declaration uses 'sorry'")
+        || stdout.contains("sorryAx")
+        || stderr.contains("sorryAx")
+        || strict_reports
+            .iter()
+            .any(|report| report.contains("sorryAx"))
+    {
         return false;
     }
     let no_unlisted_axioms = stdout
@@ -759,9 +783,10 @@ fn validate_lean_output_policy(
         .map(str::trim)
         .filter(|line| line.contains("depends on axioms:"))
         .all(|line| {
-            propext_theorems
-                .iter()
-                .any(|thm| line == format!("'{thm}' depends on axioms: [propext]"))
+            strict_reports.contains(&line)
+                || propext_theorems
+                    .iter()
+                    .any(|thm| line == format!("'{thm}' depends on axioms: [propext]"))
         });
     let strict_ok = strict_reports
         .iter()
@@ -772,8 +797,9 @@ fn validate_lean_output_policy(
     no_unlisted_axioms && strict_ok && propext_ok
 }
 /// Run the pinned Lean checker against canonical LF proof text, enforcing exact
-/// axiom-free lines for `strict_reports`, the restricted `propext`-only policy
-/// for `propext_theorems`, and fail-closed `sorry`/unlisted-axiom checks.
+/// pinned report lines for `strict_reports`, the restricted `propext`-only
+/// policy for `propext_theorems`, and fail-closed `sorry`/`sorryAx`/unlisted-axiom
+/// checks.
 ///
 /// Topic: Lean checker invocation
 fn check_reports_policy(
@@ -812,7 +838,8 @@ fn check_reports_policy(
     Ok(())
 }
 /// Run the pinned Lean checker against canonical LF proof text and verify that
-/// every required theorem axiom report matches strictly axiom-free output.
+/// every required theorem axiom report matches the exact pinned `reports`
+/// (rejecting `sorry`, `sorryAx`, and any unlisted axiom dependency).
 ///
 /// Topic: Lean checker invocation
 fn check_reports(text: &str, lean: &std::ffi::OsStr, reports: &[&str]) -> Result<(), Diagnostic> {
@@ -1198,6 +1225,77 @@ mod tests {
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         assert!(check_text(&changed, &lean).is_err());
     }
+    /// Verify `validate_lean_output_policy` accepts exact pinned `strict_reports`
+    /// (including AI1 `TernaryKernel.lean` standard-axiom lines) while rejecting
+    /// missing reports, altered or unlisted axioms, and `sorry`/`sorryAx` anywhere
+    /// in stdout, stderr, or `strict_reports`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn pinned_axiom_report_policy_accepts_exact_and_rejects_sorry() {
+        let pinned = [
+            AXIOM_REPORT,
+            "'NiyamTernary.contribution_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+            "'NiyamTernary.dot_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+            "'NiyamTernary.dot_append' depends on axioms: [propext]",
+            "'NiyamTernary.pair_safe' depends on axioms: [propext, Classical.choice, Quot.sound]",
+            "'NiyamTernary.pair_correction' depends on axioms: [propext, Quot.sound]",
+            "'NiyamTernary.corrected_pair_bound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+            "'NiyamTernary.row_word_safe' depends on axioms: [propext, Classical.choice, Quot.sound]",
+            "'NiyamTernary.tiled_column' depends on axioms: [propext, Quot.sound]",
+        ];
+        let exact_stdout = format!("{}\n", pinned.join("\n"));
+        assert!(validate_lean_output_policy(&exact_stdout, "", &pinned, &[]));
+
+        // Missing one required pinned report must be rejected.
+        let missing_one = format!("{}\n", pinned[..pinned.len() - 1].join("\n"));
+        assert!(!validate_lean_output_policy(&missing_one, "", &pinned, &[]));
+
+        // An unlisted axiom dependency alongside all pinned lines must be rejected.
+        let with_extra =
+            format!("{exact_stdout}'NiyamTernary.extra' depends on axioms: [propext]\n");
+        assert!(!validate_lean_output_policy(&with_extra, "", &pinned, &[]));
+
+        // Mutating any pinned theorem's axiom set (e.g. adding custom or compiler axioms) must fail.
+        let mutated_axiom = exact_stdout.replace(
+            "'NiyamTernary.dot_append' depends on axioms: [propext]",
+            "'NiyamTernary.dot_append' depends on axioms: [propext, Lean.ofReduceBool]",
+        );
+        assert!(!validate_lean_output_policy(
+            &mutated_axiom,
+            "",
+            &pinned,
+            &[]
+        ));
+
+        // `sorryAx` must be rejected unconditionally even if listed inside `strict_reports`.
+        let sorry_line = "'NiyamGenerated.program_ok' depends on axioms: [sorryAx]";
+        assert!(!validate_lean_output_policy(
+            &format!("{sorry_line}\n"),
+            "",
+            &[sorry_line],
+            &[],
+        ));
+        assert!(!validate_lean_output_policy(
+            &exact_stdout,
+            "note: theorem depends on sorryAx\n",
+            &pinned,
+            &[],
+        ));
+        assert!(!validate_lean_output_policy(
+            &format!("{exact_stdout}warning: declaration uses 'sorry'\n"),
+            "",
+            &pinned,
+            &[],
+        ));
+        assert!(!validate_lean_output_policy(
+            &exact_stdout,
+            "Generated.lean:1:0: warning: declaration uses 'sorry'\n",
+            &pinned,
+            &[],
+        ));
+    }
+
     /// Verify that a missing Lean executable always fails closed.
     ///
     /// Topic: tests

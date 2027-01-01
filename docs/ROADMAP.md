@@ -16,6 +16,8 @@ P1 is the active, approved synthetic benchmark diagnosis, with no track advancem
 
 ## m1 — M1 M2 M8
 
+Status: done per owner decision.
+
 ### Parts
 
 - M1 — canonical typed IR (`niyam-ir-v1` / `core-model-v1`), safe-Rust SHA-256 artifact hashing, AST/IR/`BigNat` reference parity, modular universal contract checking (`guard_modular`), formal IR-to-core lowering correspondence (`ir_lower_program_correct`), library-mode checking, and fail-closed `niyam-bundle-v4` artifact rejection implemented and checked axiom-free in `proofs/Core.lean`. test: `timeout 600s cargo test --workspace --locked` exercises reference evaluation, admission, and rejection, and `timeout 120s "$NIYAM_LEAN" proofs/Core.lean` verifies all 13 axiom-free named core theorems.
@@ -40,6 +42,8 @@ timeout 120s "$NIYAM_LEAN" proofs/HeapMachine.lean
 - **Trust audit:** `[workspace.lints.rust] unsafe_code = "forbid"` across all 6 workspace crates (zero `unsafe` blocks, zero third-party Cargo dependencies, zero open auditor findings); lexer/parser, AST-to-IR lowering, obligation generator, constant-result Rust emitter, `rustc`/linker, Lean kernel, Linux ELF loader/syscall ABI, CPU ISA beyond modeled subsets, surface `.nym` ownership syntax, general OS allocator correspondence, and standalone Rust benchmark SIMD wrappers remain explicitly in the TCB.
 
 ## m2 — r7 and r9
+
+Status: done per owner decision; managed Linux x86-64 native ELF execution (`r7`) and pinned Linux P1 hardware telemetry (`r9`) remain tracked prerequisites before final `r10` closeout.
 
 ### Parts
 
@@ -97,7 +101,7 @@ Record baseline outputs, exit codes, raw benchmark artifacts, and host limitatio
   - **r9:** `ExecutionGraph` (33 axiom-free, 20 depending solely on `[propext]`, matching `.github/workflows/ci.yml`'s 26 `NiyamExecutionGraph.*axioms` plus 27 `NiyamScalableExecution.*axioms`), `CompilerDagModel` (48 axiom-free, 9 `NiyamCompilerDag`), `NativeStream` (50 axiom-free, 14 `NiyamNativeStream`), and `OptimizationLaws` (29 axiom-free, 3 `NiyamOptimizationLaws`).
 - **Standalone r9 P1 benchmark and parity (`benchmarks/r9-scalability-p1.rs` + `benchmarks/r9_scalability_p1/`):** `rustc --edition 2021 -O -D warnings --test` passed **9/9** (exit 0, `1.43s`) and `--parity-only` passed `PARITY_GATE_OK stream=22 dag=36 opt=8 dist=8 negative_rejected=9` (exit 0). Working P1 artifacts (`benchmarks/r9-scalability-p1-samples.tsv`, `benchmarks/r9-scalability-p1-summary.csv`, `benchmarks/r9-scalability-p1-report.json`; commit `9263e364408f798928c51c31734a5e2cd65c5986`, 3 warmup / 15 samples per cell, 240 timed runs) recorded `stream_full_scan` 10M median `26.385 ms` (`P=1`) -> `6.829 ms` (`P=8`, `3.86x`), `kahn_dag_parallel` 1,024 nodes `0.092 ms` (`P=1`) -> `0.209–1.056 ms` (`P=2..=8`, 13.4x–25.4x faster than prior spawn-per-level baseline, still sync-bound below break-even), `opt_assoc_reduce` 200k `0.110 ms` -> `0.384 ms` (sync-bound), and `dist_partition_merge` 10M `24.583 ms` -> `6.377 ms` (`3.86x`). Caveat: Windows x86-64 desktop host lacks `/proc` RSS, governor/affinity pin, and `perf` PMU counters.
 - **Static `AGENTS.md` audit:** `crates/` has **0** `unsafe` code (`[workspace.lints.rust] unsafe_code = "forbid"` across all 6 crates) and **0** `#[allow]`/`#[expect]` suppressions; `Cargo.toml`/`Cargo.lock` have **0** external third-party dependencies; all 31 `proofs/*.lean` files have **0** `axiom`, `sorry`, `admit`, `native_decide`, or `unsafe` declarations; `benchmarks/r9-scalability-p1.rs` and `benchmarks/r9_scalability_p1/` have **0** `unsafe` code and **0** `#[allow]` suppressions. Pre-existing standalone AI research scripts outside the workspace contain `unsafe` AVX2/VNNI/VBMI intrinsics (`pack5-simd.rs`, `ternary-parallel.rs`, `ternary-sparse.rs`) and 3 `#[allow(...)]` attributes (`pack5-simd.rs:91`, `ternary-sparse.rs:8`, `ternary-transformer.rs:10`).
-- **Remaining gate for Linux promotion & r10 readiness:** All portable Windows x86-64 checks for m2 (r7 and r9) passed; pinned Linux x86-64 native ELF execution (`native_stream_bundle_and_forged_hash_rejection`, Linux execution branches inside r7 CLI tests, and pinned Linux P1 hardware telemetry) remains required on the managed Linux runner per [VERIFICATION.md](VERIFICATION.md). **r10 (internal synthetic ternary workload selection and execution) and M3–M5 remain planned (`todo`).**
+- **Remaining gate for Linux promotion & r10 closeout:** All portable Windows x86-64 checks for `m2` (`r7` and `r9`) passed, and `m1`/`m2` remain marked **done** per owner decision. **Managed Linux x86-64 native ELF execution** under `r7` (`M6`–`M7`, including `native_stream_bundle_and_forged_hash_rejection` and Linux execution branches inside `r7` CLI tests) and **pinned Linux P1 hardware telemetry (`>= 15` samples)** under `r9` (`E1`–`E6`) remain explicitly tracked prerequisites before final `r10` gate closeout and `M3`–`M5` per [VERIFICATION.md](VERIFICATION.md). Internal `r10` workload selection is documented below.
 
 ## m3 — r10
 
@@ -115,6 +119,53 @@ Record baseline outputs, exit codes, raw benchmark artifacts, and host limitatio
 - **Reproducible measurement method:** Apply the [P1 protocol](../NIYAM_MASTER_HANDOVER.md#p1-actionable-benchmark-protocol): verify exact oracle parity *before* timing, capture CPU/ISA flags/cache sizes/NUMA/governor/affinity metadata, distinguish cache-resident versus DRAM-resident working sets, separate setup/decode/compute/barrier/RSS metrics, collect repeated runs (at least 15 timing samples), save raw outputs/commands, and do not report Rust-hosted benchmark speed as compiler-generated Niyam performance.
 - **Trusted computing base boundary:** Host Rust wrappers and SIMD/AVX2 intrinsics, x86/AVX2 instruction semantics, allocator and OS thread scheduling, `f32` rounding and INT8 quantization error, and unauthenticated checkpoint provenance (structural validation checks format integrity, not cryptographic publisher authenticity) remain in the TCB. Do not claim trained-model serving, BitNet/llama.cpp parity, or production readiness without dedicated evidence.
 
+### Internal `r10` workload selection and verification record
+
+The internally selected `r10` workload is **experimental synthetic ternary inference** (bounded research formats and kernels), composed of:
+
+1. **AI1 packed ternary matvec kernel baseline** ([AI_KERNEL.md](../AI_KERNEL.md), `examples/ternary_matvec.nym`, `crates/niyam-cli/src/ai.rs`, `crates/niyam-proof/src/ternary.rs`): hand-authored direct-ELF64 x86-64 template (`crates/niyam-cli/src/ai/ternary.S` / `ternary.hex`) patched with 9 bounded `u32` metadata fields and certified by the axiom-free concrete shape theorem `NiyamGenerated.program_ok` plus 8 pinned `NiyamTernary.*` standard-axiom theorems.
+2. **AI10 `NYMMDL01` synthetic multi-layer checkpoint baseline** ([AI_MODEL.md](../AI_MODEL.md), `benchmarks/ternary-transformer.rs`, `benchmarks/ternary-model.py`): bounded binary format (24-byte header, byte tokenizer vocab `258`, `1..=8` layers, `d` in `8..=1024` divisible by `8`, context `1..=256`, 32 MiB cap, optional lossy INT8 KV cache reported separately against the `f32` baseline).
+3. **Indexed session and sparse stream modes** (`benchmarks/ternary-session.rs` dispatched through `benchmarks/ternary-sparse.rs` `main`): persistent `stream-<mode>` and per-token `stream-fixed-<mode>` modes (`rows` and `cols` in `1..=8192`, `tokens` in `1..=128`, `workers` in `1..=8` or `auto`, optional weight byte `cap`), reusing the AI5–AI8 packed/sparse/parallel/tuning benchmarks.
+
+#### Execution-layer boundary and non-claims
+
+| Component | Execution layer | Status / claim boundary |
+| --- | --- | --- |
+| `niyam-core` / `niyam-proof` / `niyam-codegen` strict pipeline | Compiler-generated Niyam (`U64`/`Bool` scalar and numeric/control-flow direct-ELF profiles) | Does **not** emit ternary tensor inference programs. |
+| AI1 `ai-build` / `ai-verify` (`crates/niyam-cli/src/ai.rs`) | Hand-authored direct-ELF64 template patched with 9 bounded `u32` metadata fields | Not lowered from ordinary scalar `.nym` IR; concrete shape theorem `NiyamGenerated.program_ok` is axiom-free. |
+| `AI2`–`AI10+` (`benchmarks/ternary-sparse.rs`, `ternary-session.rs`, `ternary-parallel.rs`, `ternary-tune.rs`, `pack5-simd.rs`, `ternary-transformer.rs`, `ternary-model.py`) | **Standalone Rust/Python host wrappers** outside the Cargo workspace | Do **not** report Rust-hosted benchmark throughput as compiler-generated Niyam performance. |
+
+**Non-claims:** Experimental synthetic ternary inference only — not production trained-model serving, not GGUF/safetensors compatibility, not BitNet/llama.cpp parity, not full machine-code verification, and no natural-language quality or real-model accuracy claims.
+
+#### Lean `4.19.0` theorem and axiom inventory (all 9 ternary proof files)
+
+Verified under pinned Lean `4.19.0` (commit `6caaee842e94`, exit `0`; `proofs/TernaryParallel.lean` concatenated after `proofs/ExecutionGraph.lean` as in `.github/workflows/ci.yml`). Total: **78 theorems** (**27 axiom-free**, **51 standard-axiom** using only `propext`, `Quot.sound`, and/or `Classical.choice`; zero `sorryAx`, `Lean.ofReduceBool`, or custom axioms), plus the generated axiom-free `NiyamGenerated.program_ok` shape theorem from `crates/niyam-proof/src/ternary.rs`.
+
+| File | Namespace | Axiom-free | Standard axioms (`propext` / `Quot.sound` / `Classical.choice`) |
+| --- | --- | --- | --- |
+| `proofs/TernaryKernel.lean` | `NiyamTernary` | *(0; generated `NiyamGenerated.program_ok` is axiom-free)* | **`[propext]` (1):** `NiyamTernary.dot_append`. **`[propext, Quot.sound]` (2):** `NiyamTernary.pair_correction`, `NiyamTernary.tiled_column`. **`[propext, Classical.choice, Quot.sound]` (5):** `NiyamTernary.contribution_bound`, `NiyamTernary.dot_bound`, `NiyamTernary.pair_safe`, `NiyamTernary.corrected_pair_bound`, `NiyamTernary.row_word_safe`. |
+| `proofs/TernaryModel.lean` | `TernaryModel` | **(6):** `TernaryModel.quantized_payload_bound`, `TernaryModel.byte_id_valid`, `TernaryModel.special_distinct`, `TernaryModel.section_bound`, `TernaryModel.no_trailing`, `TernaryModel.poisoned_rejected` | **`[propext, Quot.sound]` (4):** `TernaryModel.quantized_smaller`, `TernaryModel.quantized_threefold`, `TernaryModel.generation_bound`, `TernaryModel.advance_aligned`. |
+| `proofs/TernaryParallel.lean` *(after `ExecutionGraph.lean`)* | `TernaryParallel` | **(4):** `TernaryParallel.fork_join_ranked`, `TernaryParallel.fork_join_acyclic`, `TernaryParallel.offset_mono`, `TernaryParallel.bounded_partition_multiply` | **`[propext]` (5):** `TernaryParallel.row_cover`, `TernaryParallel.row_unique`, `TernaryParallel.byte_disjoint`, `TernaryParallel.writes_commute`, `TernaryParallel.joined_exact`. |
+| `proofs/TernarySession.lean` | `TernarySession` | **(7):** `TernarySession.initial`, `TernarySession.preserves`, `TernarySession.trace_preserves`, `TernarySession.next_dispatch_after_join`, `TernarySession.emit_next`, `TernarySession.step_emitted_monotone`, `TernarySession.trace_emitted_monotone` | **`[propext]` (1):** `TernarySession.one_in_flight`. |
+| `proofs/TernaryTransformer.lean` | `TernaryTransformer` | **(5):** `TernaryTransformer.next_within_capacity`, `TernaryTransformer.previous_before_append`, `TernaryTransformer.current_index_bounded`, `TernaryTransformer.causal_prefix`, `TernaryTransformer.kv_payload_bound` | **`[propext]` (2):** `TernaryTransformer.append_preserves_prefix`, `TernaryTransformer.append_reads_current`. |
+| `proofs/TernaryTune.lean` | `TernaryTune` | **(1):** `TernaryTune.pick_score_right` | **`[propext]` (4):** `TernaryTune.pick_member`, `TernaryTune.pick_eligible`, `TernaryTune.best_eligible`, `TernaryTune.none_ineligible`. **`[propext, Quot.sound]` (2):** `TernaryTune.pick_score_left`, `TernaryTune.best_min`. |
+| `proofs/Pack5SIMD.lean` | `Pack5SIMD` | **(1):** `Pack5SIMD.full_code_domain` | **`[propext, Quot.sound]` (7):** `Pack5SIMD.code_range`, `Pack5SIMD.fifth_threshold`, `Pack5SIMD.pack5_inverse`, `Pack5SIMD.four_code_bytes`, `Pack5SIMD.correction`, `Pack5SIMD.padded_row_bound`, `Pack5SIMD.tail_mask_width`. **`[propext, Classical.choice, Quot.sound]` (2):** `Pack5SIMD.reflection`, `Pack5SIMD.raw_bound`. |
+| `proofs/Pack5Blocked.lean` | `Pack5Blocked` | **(1):** `Pack5Blocked.all_codes` | **`[propext, Quot.sound]` (3):** `Pack5Blocked.packed_range`, `Pack5Blocked.packed_reflection`, `Pack5Blocked.row_in_bounds`. **`[propext, Classical.choice, Quot.sound]` (6):** `Pack5Blocked.split_range`, `Pack5Blocked.split_digits`, `Pack5Blocked.extract_digits`, `Pack5Blocked.extract_packed`, `Pack5Blocked.partition4`, `Pack5Blocked.shifted_byte`. |
+| `proofs/SparseTernary.lean` | `SparseTernary` | **(2):** `SparseTernary.zero_code_unique`, `SparseTernary.zero_code` | **`[propext]` (3):** `SparseTernary.group_roundtrip`, `SparseTernary.zero_term`, `SparseTernary.skip_preserves_dot`. **`[propext, Quot.sound]` (4):** `SparseTernary.sign_roundtrip`, `SparseTernary.positive_negative`, `SparseTernary.group_payload_bound`, `SparseTernary.sign_payload_bound`. |
+
+Property mapping across the selected workload:
+- **Shape/layout bounds:** `NiyamGenerated.program_ok`, `NiyamTernary.tiled_column`, `NiyamTernary.row_word_safe`, `Pack5Blocked.partition4`, `Pack5Blocked.row_in_bounds`, `TernaryParallel.row_cover`, `TernaryParallel.row_unique`, `TernaryParallel.byte_disjoint`, `TernaryParallel.bounded_partition_multiply`, `TernaryModel.section_bound`, `TernaryModel.no_trailing`.
+- **Packed 5-trit code admission (`< 243`, canonical zero final padding):** `Pack5SIMD.full_code_domain`, `Pack5SIMD.code_range`, `Pack5SIMD.reflection`, `Pack5SIMD.fifth_threshold`, `Pack5SIMD.pack5_inverse`, `Pack5SIMD.padded_row_bound`, `Pack5SIMD.tail_mask_width`, `Pack5Blocked.all_codes`, `Pack5Blocked.split_range`, `Pack5Blocked.packed_reflection`, `SparseTernary.zero_code`, `SparseTernary.zero_code_unique`.
+- **Cache payload bounds:** `TernaryTransformer.kv_payload_bound`, `TernaryTransformer.next_within_capacity`, `TernaryTransformer.current_index_bounded`, `TernaryModel.quantized_payload_bound`, `TernaryModel.quantized_smaller`, `TernaryModel.quantized_threefold`, `TernaryModel.generation_bound`, `SparseTernary.group_payload_bound`, `SparseTernary.sign_payload_bound`.
+- **Layer-position alignment & session protocol:** `TernaryModel.advance_aligned`, `TernaryTransformer.previous_before_append`, `TernaryTransformer.append_preserves_prefix`, `TernaryTransformer.append_reads_current`, `TernaryTransformer.causal_prefix`, `TernarySession.initial`, `TernarySession.preserves`, `TernarySession.trace_preserves`, `TernarySession.one_in_flight`, `TernarySession.next_dispatch_after_join`, `TernarySession.emit_next`.
+- **Session-poison rejection:** `TernaryModel.poisoned_rejected`.
+
+#### Prerequisite and host-execution notes
+
+- `m1` (`M1`, `M2`, `M8`) and `m2` (`r7`, `r9`) remain marked **done** per owner decision; managed Linux x86-64 native ELF execution (`r7` `M6`–`M7`) and pinned Linux P1 hardware telemetry (`>= 15` samples, `r9` `E1`–`E6`) remain open prerequisites before final `r10` gate closeout and `M3`–`M5`.
+- `benchmarks/ternary-model.py` uses `os.sched_setaffinity` when available on Linux (falling back to the host default scheduler on non-Linux hosts without claiming pinned Linux hardware sign-off), and `ai_kernel_bundle_and_forged_hash_rejection` runs portable bundle/proof/hash verification across hosts while gating native Linux ELF execution on Linux x86-64; native ELF execution and pinned Linux P1 telemetry run on the Ubuntu 24.04 Linux x86-64 runner.
+- See [VERIFICATION.md](VERIFICATION.md) and [SECURITY.md](SECURITY.md) for the full `r10` TCB boundary and negative fail-closed rejection list.
+
 ### Verify
 
 ```sh
@@ -124,7 +175,7 @@ timeout 900s env NIYAM_LEAN="$NIYAM_LEAN" cargo test --locked -p niyam-cli --tes
 timeout 900s python3 benchmarks/ternary-model.py
 ```
 
-These commands exercise the existing [AI1 kernel baseline](../AI_KERNEL.md) and [synthetic checkpoint baseline](../AI_MODEL.md). Record the workload-specific exact-output oracle, proof axiom reports, and measurement commands when the internal workload selection is made.
+These commands exercise the existing [AI1 kernel baseline](../AI_KERNEL.md) and [synthetic checkpoint baseline](../AI_MODEL.md). Record the workload-specific Linux P1 measurement outputs (`>= 15` samples), raw artifacts, and oracle parity logs on the pinned Linux x86-64 runner before closing `r10`.
 
 ## m4 — M3 M4 M5
 
