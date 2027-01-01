@@ -3,8 +3,18 @@
 // intrinsics retain their separately documented trust boundary.
 #[cfg(target_arch = "x86_64")]
 use super::{group_eval, prepare_groups, prepare_signs, sign_eval, simd};
-use super::{supported, validate_prefix};
-use std::{hint::black_box, ops::Range, thread};
+use super::{supported, validate_pack5_dense, validate_prefix};
+use std::{hint::black_box, ops::Range, thread, time::Instant};
+
+// Phase timing breakdown (nanoseconds) for one fork/join matvec execution.
+// Topic: ternary matvec execution
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct RunMetrics {
+    pub(super) setup_ns: u128,
+    pub(super) decode_ns: u128,
+    pub(super) compute_ns: u128,
+    pub(super) barrier_ns: u128,
+}
 
 // Upper bound on parallel worker threads for deterministic row partitioning.
 // Topic: ternary matvec execution
@@ -50,7 +60,7 @@ pub(super) fn plan(
     if !dense && !matches!(mode, "groups" | "signs") {
         return Err("invalid encoding");
     }
-    if dense && (w.len() != rows * units || w.iter().any(|&b| b >= 243)) {
+    if dense && !validate_pack5_dense(w, rows, cols) {
         return Err("invalid dense input");
     }
     let mut tail = w;
@@ -63,7 +73,7 @@ pub(super) fn plan(
             tail.get((end - start) * units..)
                 .ok_or("truncated dense input")?
         } else {
-            validate_prefix(tail, end - start, units, mode == "signs")
+            validate_prefix(tail, end - start, cols, mode == "signs")
                 .ok_or("invalid sparse partition")?
         };
         let after = w.len() - tail.len();
@@ -201,27 +211,17 @@ fn repeat(p: &Prepared, w: &[u8], out: &mut [i32], reps: usize) -> Result<(), &'
     }
     Ok(())
 }
-// Partitions rows deterministically and evaluates one activation vector across scoped worker threads.
+// Evaluates a multi-shard parallel pass and returns `(max_worker_compute_ns, barrier_ns)`.
 // Topic: ternary matvec execution
-pub(super) fn run(
-    mode: &str,
+fn run_scoped_shards(
+    p: &Prepared,
     w: &[u8],
-    a: &[u8],
     out: &mut [i32],
-    requested: usize,
+    shards: Vec<Shard>,
     reps: usize,
-) -> Result<(), &'static str> {
-    if !(1..=128).contains(&reps) {
-        return Err("invalid repetitions");
-    }
-    let shards = plan(mode, w, out.len(), a.len(), requested)?;
-    // Prepare once, share by immutable reference; no cloned packed matrix
-    // and no per-worker copy of the prepared activation.
-    let p = Prepared::new(mode, a)?;
-    if shards.len() == 1 {
-        return repeat(&p, w, out, reps);
-    }
-    thread::scope(|s| {
+) -> Result<(u128, u128), &'static str> {
+    let t_par = Instant::now();
+    let max_worker = thread::scope(|s| {
         let mut rest = out;
         let mut handles = Vec::with_capacity(shards.len());
         for shard in shards {
@@ -229,20 +229,24 @@ pub(super) fn run(
             let (ys, tail) = rest.split_at_mut(n);
             rest = tail;
             let ws = &w[shard.bytes];
-            let p = &p;
             // No barriers: if spawning fails, existing scoped workers finish
             // and join normally before error return; no stranded waiter.
             let h = thread::Builder::new()
                 .stack_size(STACK)
-                .spawn_scoped(s, move || repeat(p, ws, ys, reps))
+                .spawn_scoped(s, move || {
+                    let wt = Instant::now();
+                    repeat(p, ws, ys, reps)?;
+                    Ok::<u128, &'static str>(wt.elapsed().as_nanos())
+                })
                 .map_err(|_| "worker spawn failed")?;
             handles.push(h);
         }
         debug_assert!(rest.is_empty());
         let mut first_err = None;
+        let mut max_ns = 0u128;
         for h in handles {
             match h.join() {
-                Ok(Ok(())) => {}
+                Ok(Ok(ns)) => max_ns = max_ns.max(ns),
                 Ok(Err(e)) => {
                     if first_err.is_none() {
                         first_err = Some(e);
@@ -257,15 +261,72 @@ pub(super) fn run(
         }
         match first_err {
             Some(e) => Err(e),
-            None => Ok(()),
+            None => Ok(max_ns),
         }
+    })?;
+    let wall_ns = t_par.elapsed().as_nanos();
+    let compute_ns = max_worker.min(wall_ns);
+    let barrier_ns = wall_ns.saturating_sub(compute_ns);
+    Ok((compute_ns, barrier_ns))
+}
+// Partitions rows deterministically, evaluates across scoped workers, and returns separated phase timings.
+// Topic: ternary matvec execution
+pub(super) fn run_timed(
+    mode: &str,
+    w: &[u8],
+    a: &[u8],
+    out: &mut [i32],
+    requested: usize,
+    reps: usize,
+) -> Result<RunMetrics, &'static str> {
+    if !(1..=128).contains(&reps) {
+        return Err("invalid repetitions");
+    }
+    let t_setup = Instant::now();
+    let shards = plan(mode, w, out.len(), a.len(), requested)?;
+    let setup_ns = t_setup.elapsed().as_nanos();
+    // Prepare once, share by immutable reference; no cloned packed matrix
+    // and no per-worker copy of the prepared activation.
+    let t_dec = Instant::now();
+    let p = Prepared::new(mode, a)?;
+    let decode_ns = t_dec.elapsed().as_nanos();
+    if shards.len() == 1 {
+        let t_cmp = Instant::now();
+        repeat(&p, w, out, reps)?;
+        return Ok(RunMetrics {
+            setup_ns,
+            decode_ns,
+            compute_ns: t_cmp.elapsed().as_nanos(),
+            barrier_ns: 0,
+        });
+    }
+    let (compute_ns, barrier_ns) = run_scoped_shards(&p, w, out, shards, reps)?;
+    Ok(RunMetrics {
+        setup_ns,
+        decode_ns,
+        compute_ns,
+        barrier_ns,
     })
+}
+// Partitions rows deterministically and evaluates one activation vector across scoped worker threads.
+// Topic: ternary matvec execution
+pub(super) fn run(
+    mode: &str,
+    w: &[u8],
+    a: &[u8],
+    out: &mut [i32],
+    requested: usize,
+    reps: usize,
+) -> Result<(), &'static str> {
+    run_timed(mode, w, a, out, requested, reps).map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{encode_groups, encode_signs, pack5};
+    // Verifies row partitioning covers all rows and bytes contiguously with no overlaps.
+    // Topic: tests
     #[test]
     fn all_partitions_cover_without_overlap() {
         for rows in 1usize..=97 {
@@ -286,6 +347,8 @@ mod tests {
             }
         }
     }
+    // Verifies uneven dense/sparse shard evaluation matches reference and rejects truncated, trailing, or invalid-padding inputs.
+    // Topic: tests
     #[test]
     fn uneven_sparse_dense_shards_exact_and_reject_malformed() {
         for cols in [1, 5, 63, 64, 65, 319, 320, 321, 8192] {

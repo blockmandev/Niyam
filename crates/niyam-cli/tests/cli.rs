@@ -1623,84 +1623,206 @@ fn native_stream_bundle_and_forged_hash_rejection() {
     assert_u64_outputs(&full_dir.join("program"), &[(10_000, 0)]);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Verify AI1 ternary kernel bundle build/verify against pinned Lean 4.19.0,
+/// ELF64 layout invariants, reference (and Linux native ELF) worst-case parity,
+/// fail-closed rejection on forged binary/proof/manifest hashes, stale/CRLF
+/// manifests, and missing `NIYAM_LEAN`.
+///
+/// Called by the integration test harness (`cargo test --locked -p niyam-cli
+/// --test cli ai_kernel_bundle_and_forged_hash_rejection -- --ignored --exact`)
+/// to enforce end-to-end AI1 bundle verification and fail-closed gates.
+///
+/// Topic: tests
 #[test]
-#[ignore = "requires pinned Lean and Linux x86-64"]
+#[ignore = "requires pinned Lean via NIYAM_LEAN"]
 fn ai_kernel_bundle_and_forged_hash_rejection() {
     let temp = niyam_proof::Scratch::create(&std::env::temp_dir(), "niyam-ai-bundle").unwrap();
     let source = temp.path().join("kernel.nym");
     std::fs::write(&source, "kernel ternary_matvec 3 8192 2 auto\n").unwrap();
-    let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_niyam"))
-            .current_dir(temp.path())
-            .args(args)
-            .output()
-            .unwrap()
-    };
     let source = source.to_str().unwrap();
-    let built = cli(&["ai-build", source, "2048"]);
-    assert!(
-        built.status.success(),
-        "{}",
-        String::from_utf8_lossy(&built.stderr)
+
+    // Missing or unpinned NIYAM_LEAN must fail closed before creating target/niyam.
+    assert_lean_tool_rejected(
+        temp.path(),
+        "/no/such/niyam-lean",
+        "ai-build",
+        source,
+        "2048",
     );
-    let name = String::from_utf8(built.stdout).unwrap();
-    let name = name.trim();
-    let dir = temp.path().join(name);
+    assert_lean_tool_rejected(
+        temp.path(),
+        env!("CARGO_BIN_EXE_niyam"),
+        "ai-build",
+        source,
+        "2048",
+    );
+
+    let name = build_bundle(temp.path(), "ai-build", source, "2048");
+    let dir = temp.path().join(&name);
     let exe = dir.join("program");
-    assert!(cli(&["ai-verify", name, "2048"]).status.success());
-    assert!(!cli(&["ai-verify", name, "1045"]).status.success());
-    assert!(!cli(&["ai-build", source, "1045"]).status.success());
-    let original = std::fs::read(&exe).unwrap();
+    assert!(
+        run_cli(temp.path(), &["ai-verify", &name, "2048"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_cli(temp.path(), &["ai-verify", &name, "1045"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_cli(temp.path(), &["ai-build", source, "1045"])
+            .status
+            .success()
+    );
+
+    // Missing NIYAM_LEAN during ai-verify must also fail closed with E_PROOF_TOOL.
+    let missing_lean_verify = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(temp.path())
+        .env("NIYAM_LEAN", "/no/such/niyam-lean")
+        .args(["ai-verify", &name, "2048"])
+        .output()
+        .unwrap();
+    assert!(!missing_lean_verify.status.success());
+    assert!(String::from_utf8_lossy(&missing_lean_verify.stderr).contains("E_PROOF_TOOL"));
+
+    let original = assert_ai_kernel_worst_case_parity(temp.path(), source, &exe);
+    assert_ai_kernel_tamper_rejected(temp.path(), &name, &dir, &original);
+}
+
+/// Validates the built AI1 ELF64 executable size/headers and asserts exact
+/// worst-case matvec output parity (`-128i8` activations against `-1/0/+1`
+/// packed ternary rows) for `niyam ai-reference` and, on Linux x86-64 hosts,
+/// the native executable itself. Returns the validated ELF64 bytes so the
+/// caller can run tamper checks without re-reading `program` from disk.
+///
+/// Called by `ai_kernel_bundle_and_forged_hash_rejection` alongside sibling
+/// parity helpers in `crates/niyam-cli/tests/cli_helpers/`.
+///
+/// Topic: tests
+fn assert_ai_kernel_worst_case_parity(
+    root: &std::path::Path,
+    source: &str,
+    exe: &std::path::Path,
+) -> Vec<u8> {
+    let original = std::fs::read(exe).unwrap();
     assert_eq!(original.len(), 1046);
+    niyam_proof::validate_direct_elf64(&original, 2048).unwrap();
+
     // Exact worst-case magnitudes, including -128 which cannot be negated in i8.
     let mut data = vec![128u8; 8192];
     for code in [0, 0x55, 0xaa] {
         data.extend(vec![code; 8192 / 4]);
     }
-    let input = temp.path().join("input");
+    let input = root.join("input");
     std::fs::write(&input, data).unwrap();
-    let result = Command::new(&exe)
+    let expected: Vec<u8> = [1048576i32, 0, -1048576]
+        .iter()
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
+    let reference = Command::new(env!("CARGO_BIN_EXE_niyam"))
+        .current_dir(root)
+        .args(["ai-reference", source])
         .stdin(std::process::Stdio::from(
             std::fs::File::open(&input).unwrap(),
         ))
         .output()
         .unwrap();
-    assert!(result.status.success());
-    let expected: Vec<u8> = [1048576i32, 0, -1048576]
-        .iter()
-        .flat_map(|n| n.to_le_bytes())
-        .collect();
-    assert_eq!(result.stdout, expected);
+    assert!(
+        reference.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reference.stderr)
+    );
+    assert_eq!(reference.stdout, expected);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let result = Command::new(exe)
+            .stdin(std::process::Stdio::from(
+                std::fs::File::open(&input).unwrap(),
+            ))
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(result.stdout, expected);
+    }
+    original
+}
 
-    let manifest = dir.join("manifest.txt");
-    let record = std::fs::read_to_string(&manifest).unwrap();
-    let mut changed = original.clone();
-    // Change a metadata byte without changing file length.
+/// Asserts that `niyam ai-verify` fails closed on every bundle tampering
+/// vector—forged ELF64 bytes (`E_AI_BYTES`), forged `proof.lean` content
+/// (`E_AI_BUNDLE`), direct manifest hash mismatch (`E_AI_BUNDLE`), and stale
+/// manifest version or CRLF endings (`E_MANIFEST`)—and succeeds again once the
+/// original artifacts are restored.
+///
+/// Called by `ai_kernel_bundle_and_forged_hash_rejection`, reusing
+/// `assert_forged_file_rejected` and `assert_stale_manifest_rejected` from
+/// `crates/niyam-cli/tests/cli_helpers/`.
+///
+/// Topic: tests
+fn assert_ai_kernel_tamper_rejected(
+    root: &std::path::Path,
+    name: &str,
+    dir: &std::path::Path,
+    original: &[u8],
+) {
+    // Forged executable byte + recomputed manifest SHA-256 must fail with E_AI_BYTES.
+    let mut changed = original.to_vec();
     let at = changed.len() - 36;
     changed[at] ^= 1;
-    std::fs::write(&exe, &changed).unwrap();
-    let hash = Command::new("sha256sum").arg(&exe).output().unwrap();
-    assert!(hash.status.success());
-    let hash = String::from_utf8(hash.stdout).unwrap();
-    let hash = hash.split_whitespace().next().unwrap();
-    let forged = record
+    assert_forged_file_rejected(
+        root,
+        "ai-verify",
+        name,
+        "2048",
+        "program",
+        &changed,
+        "E_AI_BYTES",
+    );
+
+    // Forged proof.lean + recomputed manifest SHA-256 must fail with E_AI_BUNDLE.
+    let mut forged_proof = std::fs::read(dir.join("proof.lean")).unwrap();
+    forged_proof.extend_from_slice(b"-- forged\n");
+    assert_forged_file_rejected(
+        root,
+        "ai-verify",
+        name,
+        "2048",
+        "proof.lean",
+        &forged_proof,
+        "E_AI_BUNDLE",
+    );
+
+    // Tampering a manifest hash directly without matching disk bytes must fail with E_AI_BUNDLE.
+    let manifest = dir.join("manifest.txt");
+    let record = std::fs::read_to_string(&manifest).unwrap();
+    let forged_hash = record
         .lines()
         .map(|line| {
-            if line.starts_with("program=") {
-                format!("program={hash}\n")
+            if line.starts_with("proof.lean=") {
+                format!("proof.lean={}\n", "0".repeat(64))
             } else {
                 format!("{line}\n")
             }
         })
         .collect::<String>();
-    std::fs::write(&manifest, forged).unwrap();
-    let result = cli(&["ai-verify", name, "2048"]);
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("E_AI_BYTES"));
-    std::fs::write(&exe, original).unwrap();
-    std::fs::write(&manifest, record).unwrap();
-    assert!(cli(&["ai-verify", name, "2048"]).status.success());
+    std::fs::write(&manifest, forged_hash).unwrap();
+    let bad_hash = run_cli(root, &["ai-verify", name, "2048"]);
+    assert!(!bad_hash.status.success());
+    assert!(String::from_utf8_lossy(&bad_hash.stderr).contains("E_AI_BUNDLE"));
+    std::fs::write(&manifest, &record).unwrap();
+
+    // Stale manifest version and CRLF line endings must fail with E_MANIFEST.
+    assert_stale_manifest_rejected(
+        root,
+        "ai-verify",
+        name,
+        "2048",
+        "niyam-ai1-v1",
+        "niyam-ai1-v0",
+        true,
+    );
+
+    assert!(run_cli(root, &["ai-verify", name, "2048"]).status.success());
 }
 
 /// Verify compact I/O (`NativeIO.lean`) bundle replay, ELF64 invariants,

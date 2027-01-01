@@ -1,6 +1,6 @@
 // AI8 experimental persistent row workers; no new unsafe code.
 #![forbid(unsafe_code)]
-use super::{parallel, supported, tune};
+use super::{parallel, supported, tune, validate_pack5_dense};
 use std::{
     ops::Range,
     sync::{
@@ -22,7 +22,7 @@ const MAX_TOKENS: usize = 128;
 // Topic: ternary matvec session
 struct StreamPeer {
     tx: SyncSender<(Arc<parallel::Prepared>, Vec<i32>)>,
-    rx: Receiver<Result<Vec<i32>, &'static str>>,
+    rx: Receiver<Result<(Vec<i32>, u128), &'static str>>,
     buf: Vec<i32>,
     rows: Range<usize>,
 }
@@ -55,12 +55,13 @@ fn spawn_stream_peers<'scope, 'env>(
         let ws = &w[shard.bytes];
         let n = shard.rows.len();
         let (tx, rx) = sync_channel::<(Arc<parallel::Prepared>, Vec<i32>)>(1);
-        let (done, result) = sync_channel::<Result<Vec<i32>, &'static str>>(1);
+        let (done, result) = sync_channel::<Result<(Vec<i32>, u128), &'static str>>(1);
         let h = thread::Builder::new()
             .stack_size(parallel::STACK)
             .spawn_scoped(scope, move || {
                 while let Ok((p, mut buffer)) = rx.recv() {
-                    let out = p.eval(ws, &mut buffer).map(|()| buffer);
+                    let wt = Instant::now();
+                    let out = p.eval(ws, &mut buffer).map(|()| (buffer, wt.elapsed().as_nanos()));
                     let failed = out.is_err();
                     if done.send(out).is_err() || failed {
                         break;
@@ -79,7 +80,7 @@ fn spawn_stream_peers<'scope, 'env>(
     Ok((handles, peers))
 }
 
-// Dispatches each activation vector to all shard workers in order and emits completed output rows.
+// Dispatches each activation vector to all shard workers in order and returns `(decode_ns, compute_ns, barrier_ns)`.
 // Topic: ternary matvec session
 fn dispatch_stream_tokens(
     mode: &str,
@@ -88,46 +89,58 @@ fn dispatch_stream_tokens(
     peers: &mut [StreamPeer],
     y: &mut [i32],
     emit: &mut impl FnMut(&[i32]) -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
+) -> Result<(u128, u128, u128), &'static str> {
+    let (mut decode_ns, mut compute_ns, mut barrier_ns) = (0u128, 0u128, 0u128);
     for a in acts.chunks_exact(cols) {
+        let t_dec = Instant::now();
         let p = Arc::new(parallel::Prepared::new(mode, a)?);
+        decode_ns = decode_ns.saturating_add(t_dec.elapsed().as_nanos());
+        let t_tok = Instant::now();
         for peer in peers.iter_mut() {
             peer.tx
                 .send((Arc::clone(&p), std::mem::take(&mut peer.buf)))
                 .map_err(|_| "worker disconnected")?;
         }
+        let mut max_worker_ns = 0u128;
         for peer in peers.iter_mut() {
-            peer.buf = peer.rx.recv().map_err(|_| "worker disconnected")??;
+            let (buf, worker_ns) = peer.rx.recv().map_err(|_| "worker disconnected")??;
+            peer.buf = buf;
+            max_worker_ns = max_worker_ns.max(worker_ns);
             y[peer.rows.clone()].copy_from_slice(&peer.buf);
         }
+        let tok_wall = t_tok.elapsed().as_nanos();
+        let tok_compute = max_worker_ns.min(tok_wall);
+        compute_ns = compute_ns.saturating_add(tok_compute);
+        barrier_ns = barrier_ns.saturating_add(tok_wall.saturating_sub(tok_compute));
         emit(y)?;
     }
-    Ok(())
+    Ok((decode_ns, compute_ns, barrier_ns))
 }
 
 // Joins all scoped workers and preserves the first execution or worker-panic error.
 // Topic: ternary matvec session
-fn join_stream_workers(
+fn join_stream_workers<T>(
     handles: Vec<ScopedJoinHandle<'_, ()>>,
-    loop_res: Result<(), &'static str>,
-) -> Result<(), &'static str> {
+    loop_res: Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let mut join_err = None;
     for h in handles {
         if h.join().is_err() && join_err.is_none() {
             join_err = Some("worker panicked");
         }
     }
-    loop_res.and_then(|()| match join_err {
+    loop_res.and_then(|val| match join_err {
         Some(e) => Err(e),
-        None => Ok(()),
+        None => Ok(val),
     })
 }
 
 // Weight bytes are validated and partitioned once. Each worker owns a
 // reusable result buffer. Capacity-one channels provide backpressure;
 // the coordinator joins every row shard before issuing another token.
+// Returns separated `setup_ns`, `decode_ns`, `compute_ns`, and `barrier_ns` phase timings.
 // Topic: ternary matvec session
-fn stream(
+fn stream_timed(
     mode: &str,
     w: &[u8],
     rows: usize,
@@ -135,7 +148,8 @@ fn stream(
     acts: &[u8],
     workers: usize,
     mut emit: impl FnMut(&[i32]) -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
+) -> Result<parallel::RunMetrics, &'static str> {
+    let t_setup = Instant::now();
     shape(rows, cols, acts, workers)?;
     let shards = parallel::plan(mode, w, rows, cols, workers)?;
     if mode != "scalar" && !supported(mode) {
@@ -143,24 +157,60 @@ fn stream(
     }
     let mut y = vec![0; rows];
     if shards.len() == 1 {
+        let setup_ns = t_setup.elapsed().as_nanos();
+        let (mut decode_ns, mut compute_ns) = (0u128, 0u128);
         for a in acts.chunks_exact(cols) {
-            parallel::Prepared::new(mode, a)?.eval(w, &mut y)?;
+            let t_dec = Instant::now();
+            let p = parallel::Prepared::new(mode, a)?;
+            decode_ns = decode_ns.saturating_add(t_dec.elapsed().as_nanos());
+            let t_cmp = Instant::now();
+            p.eval(w, &mut y)?;
+            compute_ns = compute_ns.saturating_add(t_cmp.elapsed().as_nanos());
             emit(&y)?;
         }
-        return Ok(());
+        return Ok(parallel::RunMetrics {
+            setup_ns,
+            decode_ns,
+            compute_ns,
+            barrier_ns: 0,
+        });
     }
     thread::scope(|scope| {
         let (handles, mut peers) = spawn_stream_peers(scope, w, shards)?;
+        let setup_ns = t_setup.elapsed().as_nanos();
         let loop_res = dispatch_stream_tokens(mode, cols, acts, &mut peers, &mut y, &mut emit);
         // Drop senders before joining, including on error (scope cleanup).
+        let t_join = Instant::now();
         drop(peers);
-        join_stream_workers(handles, loop_res)
+        let (decode_ns, compute_ns, barrier_ns) = join_stream_workers(handles, loop_res)?;
+        let join_ns = t_join.elapsed().as_nanos();
+        Ok(parallel::RunMetrics {
+            setup_ns,
+            decode_ns,
+            compute_ns,
+            barrier_ns: barrier_ns.saturating_add(join_ns),
+        })
     })
 }
 
-// Runs the per-token fork/join baseline via `parallel::run` for each activation vector.
+// Persistent row-worker streaming session delegating to `stream_timed`.
 // Topic: ternary matvec session
-fn fixed(
+#[cfg(test)]
+fn stream(
+    mode: &str,
+    w: &[u8],
+    rows: usize,
+    cols: usize,
+    acts: &[u8],
+    workers: usize,
+    emit: impl FnMut(&[i32]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    stream_timed(mode, w, rows, cols, acts, workers, emit).map(|_| ())
+}
+
+// Runs the per-token fork/join baseline via `parallel::run_timed` and accumulates phase timings.
+// Topic: ternary matvec session
+fn fixed_timed(
     mode: &str,
     w: &[u8],
     rows: usize,
@@ -168,14 +218,34 @@ fn fixed(
     acts: &[u8],
     workers: usize,
     mut emit: impl FnMut(&[i32]) -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
+) -> Result<parallel::RunMetrics, &'static str> {
     shape(rows, cols, acts, workers)?;
     let mut y = vec![0; rows];
+    let mut total = parallel::RunMetrics::default();
     for a in acts.chunks_exact(cols) {
-        parallel::run(mode, w, a, &mut y, workers, 1)?;
+        let m = parallel::run_timed(mode, w, a, &mut y, workers, 1)?;
+        total.setup_ns = total.setup_ns.saturating_add(m.setup_ns);
+        total.decode_ns = total.decode_ns.saturating_add(m.decode_ns);
+        total.compute_ns = total.compute_ns.saturating_add(m.compute_ns);
+        total.barrier_ns = total.barrier_ns.saturating_add(m.barrier_ns);
         emit(&y)?;
     }
-    Ok(())
+    Ok(total)
+}
+
+// Per-token fork/join baseline delegating to `fixed_timed`.
+// Topic: ternary matvec session
+#[cfg(test)]
+fn fixed(
+    mode: &str,
+    w: &[u8],
+    rows: usize,
+    cols: usize,
+    acts: &[u8],
+    workers: usize,
+    emit: impl FnMut(&[i32]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    fixed_timed(mode, w, rows, cols, acts, workers, emit).map(|_| ())
 }
 
 // Executes an explicit non-auto CLI session mode (`fixed-<mode>` or persistent `<mode>`).
@@ -199,14 +269,18 @@ fn cli_explicit(
         return Err("weight budget exceeded");
     }
     let t = Instant::now();
-    if baseline {
-        fixed(mode, w, rows, cols, acts, workers, emit)?;
+    let metrics = if baseline {
+        fixed_timed(mode, w, rows, cols, acts, workers, emit)?
     } else {
-        stream(mode, w, rows, cols, acts, workers, emit)?;
-    }
+        stream_timed(mode, w, rows, cols, acts, workers, emit)?
+    };
     eprintln!(
-        "selected_mode={mode} workers={workers} weight_bytes={} calibration_ns=0 execution_ns={}",
+        "selected_mode={mode} workers={workers} weight_bytes={} calibration_ns=0 setup_ns={} decode_ns={} compute_ns={} barrier_ns={} execution_ns={}",
         w.len(),
+        metrics.setup_ns,
+        metrics.decode_ns,
+        metrics.compute_ns,
+        metrics.barrier_ns,
         t.elapsed().as_nanos()
     );
     Ok(())
@@ -242,16 +316,24 @@ fn time_auto_trial(
 ) -> Result<u128, &'static str> {
     let mut offset = 0usize;
     let start = Instant::now();
-    stream(candidate.mode, weights, rows, cols, sample, candidate.workers, |y| {
-        let end = offset
-            .checked_add(y.len())
-            .ok_or("calibration offset overflow")?;
-        if expected.get(offset..end) != Some(y) {
-            return Err("calibration mismatch");
-        }
-        offset = end;
-        Ok(())
-    })?;
+    stream_timed(
+        candidate.mode,
+        weights,
+        rows,
+        cols,
+        sample,
+        candidate.workers,
+        |y| {
+            let end = offset
+                .checked_add(y.len())
+                .ok_or("calibration offset overflow")?;
+            if expected.get(offset..end) != Some(y) {
+                return Err("calibration mismatch");
+            }
+            offset = end;
+            Ok(())
+        },
+    )?;
     if offset != expected.len() {
         return Err("incomplete calibration");
     }
@@ -270,7 +352,7 @@ fn select_auto_plan(
     cap: usize,
 ) -> Result<tune::Candidate, &'static str> {
     let mut expected = Vec::new();
-    stream("scalar", w, rows, cols, sample, 1, |y| {
+    stream_timed("scalar", w, rows, cols, sample, 1, |y| {
         expected.extend_from_slice(y);
         Ok(())
     })?;
@@ -310,8 +392,7 @@ fn cli_auto(
     let t = Instant::now();
     let (acts, w) = buf.split_at(act_len);
     let stride = cols.div_ceil(5);
-    let expected_w = rows.checked_mul(stride).ok_or("weight size overflow")?;
-    if w.len() != expected_w || w.iter().any(|&x| x >= 243) {
+    if !validate_pack5_dense(w, rows, cols) {
         return Err("invalid pack5 input");
     }
     let group_bytes = tune::group_bytes(w, stride);
@@ -330,20 +411,24 @@ fn cli_auto(
     let choice = select_auto_plan(&plans, w, &compressed, rows, cols, &acts[..sample_len], cap)?;
     let calibration_ns = t.elapsed().as_nanos();
     let start = Instant::now();
-    if choice.mode == "groups" {
+    let metrics = if choice.mode == "groups" {
         let owned_acts = acts.to_vec();
         drop(buf);
-        stream(choice.mode, &compressed, rows, cols, &owned_acts, choice.workers, emit)?;
+        stream_timed(choice.mode, &compressed, rows, cols, &owned_acts, choice.workers, emit)?
     } else {
         drop(compressed);
-        stream(choice.mode, w, rows, cols, acts, choice.workers, emit)?;
-    }
+        stream_timed(choice.mode, w, rows, cols, acts, choice.workers, emit)?
+    };
     eprintln!(
-        "selected_mode={} workers={} weight_bytes={} calibration_ns={} execution_ns={}",
+        "selected_mode={} workers={} weight_bytes={} calibration_ns={} setup_ns={} decode_ns={} compute_ns={} barrier_ns={} execution_ns={}",
         choice.mode,
         choice.workers,
         choice.bytes,
         calibration_ns,
+        metrics.setup_ns,
+        metrics.decode_ns,
+        metrics.compute_ns,
+        metrics.barrier_ns,
         start.elapsed().as_nanos()
     );
     Ok(())
@@ -541,10 +626,21 @@ mod tests {
         assert!(fixed("scalar", &w[..w.len() - 1], rows, cols, &a, 4, |_| Ok(())).is_err());
         assert!(fixed("scalar", &w, rows, cols, &a, 0, |_| Ok(())).is_err());
 
-        // Malformed pack5 code (243 and 255).
-        for bad in [243u8, 255u8] {
+        // Malformed pack5 code (243..=255).
+        for bad in 243u8..=255u8 {
             let mut bw = w.clone();
             bw[0] = bad;
+            assert!(stream("scalar", &bw, rows, cols, &a, 4, |_| Ok(())).is_err());
+            assert!(fixed("scalar", &bw, rows, cols, &a, 4, |_| Ok(())).is_err());
+            let mut buf = a.clone();
+            buf.extend_from_slice(&bw);
+            assert!(cli("auto", buf, rows, cols, 3, 4, 0, |_| Ok(())).is_err());
+        }
+
+        // Non-canonical padding trit in partial final 5-trit byte (`cols = 129`, `cols % 5 = 4`).
+        for bad_tail in [0u8, 242u8] {
+            let mut bw = w.clone();
+            bw[stride - 1] = bad_tail;
             assert!(stream("scalar", &bw, rows, cols, &a, 4, |_| Ok(())).is_err());
             assert!(fixed("scalar", &bw, rows, cols, &a, 4, |_| Ok(())).is_err());
             let mut buf = a.clone();

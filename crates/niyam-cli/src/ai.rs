@@ -7,11 +7,26 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
+/// Convenience boxed error result for AI1 kernel build, verify, and reference routines.
+///
+/// Topic: direct ELF bundle verification
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+/// Embedded hex-encoded x86-64 machine-code template compiled from `ai/ternary.S`.
+///
+/// Topic: direct ELF bundle verification
 const TEMPLATE: &str = include_str!("ai/ternary.hex");
+/// Maximum allowed AI1 direct-ELF64 executable image size in bytes.
+///
+/// Topic: direct ELF bundle verification
 const MAX_IMAGE: u64 = 2048;
+/// Maximum allowed AI1 Lean certificate byte length when reading `proof.lean`.
+///
+/// Topic: direct ELF bundle verification
 const MAX_PROOF: u64 = 65536;
 
+/// Validated AI1 ternary matrix-vector kernel shape and dispatch parameters.
+///
+/// Topic: AI1 ternary kernel execution
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Plan {
     rows: u32,
@@ -21,6 +36,10 @@ struct Plan {
 }
 
 impl Plan {
+    /// Parse and validate the dedicated `kernel ternary_matvec ROWS COLS REPEATS MODE`
+    /// grammar; called by `build`, `verify`, `run_reference`, and unit tests.
+    ///
+    /// Topic: AI1 ternary kernel execution
     fn parse(source: &str) -> Result<Self> {
         // Dedicated opt-in kernel grammar, not ordinary scalar .nym grammar.
         let tokens: Vec<_> = source.split_whitespace().collect();
@@ -58,15 +77,27 @@ impl Plan {
         }
         Ok(p)
     }
+    /// Return total packed 2-bit ternary weight bytes (`rows * cols / 4`).
+    ///
+    /// Topic: AI1 ternary kernel execution
     fn packed(self) -> u32 {
         self.rows * self.cols / 4
     }
+    /// Return total input byte length (signed `i8` activations plus packed weights).
+    ///
+    /// Topic: AI1 ternary kernel execution
     fn input(self) -> u32 {
         self.cols + self.packed()
     }
+    /// Return total output byte length (`rows * 4` little-endian `i32` dot products).
+    ///
+    /// Topic: AI1 ternary kernel execution
     fn output(self) -> u32 {
         self.rows * 4
     }
+    /// Encode the nine bounded `u32` metadata words patched into the AI1 ELF template.
+    ///
+    /// Topic: direct ELF bundle verification
     fn metadata(self) -> [u32; 9] {
         [
             self.mode,
@@ -80,6 +111,10 @@ impl Plan {
             self.input() + self.output(),
         ]
     }
+    /// Run pinned Lean 4.19.0 shape-and-layout verification for this plan via
+    /// `niyam_proof::check_ternary_shape`; called by `build` and `verify`.
+    ///
+    /// Topic: direct ELF bundle verification
     fn proof(self) -> Result<String> {
         Ok(niyam_proof::check_ternary_shape(
             self.rows,
@@ -88,6 +123,10 @@ impl Plan {
             self.mode,
         )?)
     }
+    /// Regenerate the deterministic direct-ELF64 x86-64 binary image from
+    /// `TEMPLATE` and patched metadata; called by `build` and `verify`.
+    ///
+    /// Topic: direct ELF bundle verification
     fn image(self) -> Result<Vec<u8>> {
         let mut code = Vec::new();
         for line in TEMPLATE.lines() {
@@ -112,6 +151,10 @@ impl Plan {
         Ok(tiny::elf(&code))
     }
 }
+/// Render the canonical LF `niyam-ai1-v1` bundle manifest with SHA-256 digests
+/// of `program.nym`, `proof.lean`, and `program`; called by `build` and `verify`.
+///
+/// Topic: direct ELF bundle verification
 fn manifest(dir: &Path, p: Plan, bytes: usize, budget: u64) -> Result<String> {
     let mut m = format!(
         "niyam-ai1-v1\nverification=abstract-int-model-standard-lean-axioms-and-exact-elf-regeneration\nrows={}\ncols={}\nrepeats={}\nmode={}\nbytes={bytes}\nbudget={budget}\n",
@@ -122,18 +165,27 @@ fn manifest(dir: &Path, p: Plan, bytes: usize, budget: u64) -> Result<String> {
     }
     Ok(m)
 }
+/// Enforce both the caller byte budget and `MAX_IMAGE` cap before emitting or
+/// accepting an AI1 ELF64 image; called by `build` and `verify`.
+///
+/// Topic: direct ELF bundle verification
 fn budget_check(image: &[u8], budget: u64) -> Result<()> {
     if image.len() as u64 > budget || image.len() as u64 > MAX_IMAGE {
         return Err("E_AI_BUDGET: native image exceeds budget or AI1 image cap".into());
     }
     Ok(())
 }
+/// Build a portable AI1 direct-ELF64 ternary kernel bundle across all host
+/// platforms, enforcing budget, ELF64 structural invariants, pinned Lean proof
+/// replay, and canonical LF serialization; called by `commands::dispatch_ai`.
+///
+/// Topic: direct ELF bundle verification
 pub fn build(path: &Path, budget: u64) -> Result<PathBuf> {
-    tiny::target()?;
-    let source = native::read_source(path, 65536)?;
+    let source = tiny::canonical_lf(&native::read_source(path, 65536)?);
     let p = Plan::parse(&source)?;
     let image = p.image()?;
     budget_check(&image, budget)?;
+    niyam_proof::validate_direct_elf64(&image, budget)?;
     let proof = p.proof()?;
     let root = Path::new("target/niyam");
     fs::create_dir_all(root)?;
@@ -165,9 +217,19 @@ pub fn build(path: &Path, budget: u64) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// Independently verify an AI1 direct-ELF64 bundle fail-closed across all host
+/// platforms: check `niyam-ai1-v1` manifest header/LF, canonical `program.nym`,
+/// exact regenerated ELF64 bytes and invariants, pinned Lean proof replay, and
+/// manifest SHA-256 digests; called by `commands::dispatch_ai`.
+///
+/// Topic: direct ELF bundle verification
 pub fn verify(dir: &Path, budget: u64) -> Result<()> {
-    tiny::target()?;
-    let p = Plan::parse(&native::read_source(&dir.join("program.nym"), 65536)?)?;
+    let recorded_manifest = tiny::check_manifest_header(dir, "niyam-ai1-v1")?;
+    let source = native::read_source(&dir.join("program.nym"), 65536)?;
+    if source.contains('\r') {
+        return Err("E_AI_BUNDLE: program.nym must use canonical LF line endings".into());
+    }
+    let p = Plan::parse(&source)?;
     let image = p.image()?;
     budget_check(&image, budget)?;
     let executable = dir.join("program");
@@ -179,15 +241,19 @@ pub fn verify(dir: &Path, budget: u64) -> Result<()> {
     if actual != image {
         return Err("E_AI_BYTES: executable differs from regenerated bytes".into());
     }
+    niyam_proof::validate_direct_elf64(&actual, budget)?;
     if native::read_source(&dir.join("proof.lean"), MAX_PROOF)? != p.proof()?
-        || native::read_source(&dir.join("manifest.txt"), 4096)?
-            != manifest(dir, p, image.len(), budget)?
+        || recorded_manifest != manifest(dir, p, image.len(), budget)?
     {
         return Err("E_AI_BUNDLE: proof or manifest mismatch".into());
     }
     Ok(())
 }
 
+/// Validate exact input length and reject reserved 2-bit ternary weight code `3`
+/// before computing any dot product; called by `run_reference` and tests.
+///
+/// Topic: AI1 ternary kernel execution
 fn validate(p: Plan, data: &[u8]) -> Result<()> {
     if data.len() != p.input() as usize {
         return Err("E_AI_INPUT: incorrect byte length".into());
@@ -200,7 +266,10 @@ fn validate(p: Plan, data: &[u8]) -> Result<()> {
     }
     Ok(())
 }
-// Independent safe Rust reference: exactly the same packed input, no unpacked matrix.
+/// Independent safe Rust packed ternary matvec reference over exact packed input
+/// bytes (no unpacked matrix); called by `run_reference` and tests.
+///
+/// Topic: AI1 ternary kernel execution
 fn reference(p: Plan, data: &[u8]) -> Vec<i32> {
     let (a, w) = data.split_at(p.cols as usize);
     let mut out = vec![0; p.rows as usize];
@@ -223,6 +292,10 @@ fn reference(p: Plan, data: &[u8]) -> Vec<i32> {
     }
     out
 }
+/// Execute the safe Rust AI1 ternary reference kernel from stdin to stdout;
+/// called by `commands::dispatch_ai`.
+///
+/// Topic: AI1 ternary kernel execution
 pub fn run_reference(path: &Path) -> Result<()> {
     let p = Plan::parse(&native::read_source(path, 65536)?)?;
     let mut data = Vec::new();
@@ -245,6 +318,10 @@ pub fn run_reference(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verify AI1 plan parsing rejections, worst-case `-128` activation matvec
+    /// output, reserved ternary code `3` rejection, and truncated input rejection.
+    ///
+    /// Topic: tests
     #[test]
     fn plan_and_reference_bounds() {
         for s in [
@@ -266,6 +343,10 @@ mod tests {
         assert!(validate(p, &data).is_err());
         assert!(validate(p, &data[..data.len() - 1]).is_err());
     }
+    /// Differential check executing emitted scalar, AVX2, and auto AI1 ELF
+    /// binaries against `reference` on Linux x86-64 hosts.
+    ///
+    /// Topic: tests
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn native_scalar_avx2_auto_differential() {

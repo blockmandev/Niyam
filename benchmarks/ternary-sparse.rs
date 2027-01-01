@@ -168,13 +168,55 @@ fn take<'a>(data: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
 fn mask(data: &mut &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(take(data, 8)?.try_into().ok()?))
 }
-// Validates `rows` encoded sparse tiles (`groups` or `signs`) and returns the trailing unconsumed bytes.
+// Checks that a packed base-3 byte is in `0..243` and trailing padding trits past `rem` equal `1` (zero).
 // Topic: ternary sparse encoding
-fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> Option<&[u8]> {
+pub(crate) fn is_canonical_pack5_tail(code: u8, rem: usize) -> bool {
+    if code >= 243 {
+        return false;
+    }
+    if rem == 0 || rem >= 5 {
+        return true;
+    }
+    let mut q = code;
+    for _ in 0..rem {
+        q /= 3;
+    }
+    for _ in rem..5 {
+        if q % 3 != 1 {
+            return false;
+        }
+        q /= 3;
+    }
+    true
+}
+// Validates dense pack5 weight length, code range (`0..242`), and canonical zero padding in partial final bytes.
+// Topic: ternary sparse encoding
+pub(crate) fn validate_pack5_dense(w: &[u8], rows: usize, cols: usize) -> bool {
+    if rows == 0 || cols == 0 {
+        return false;
+    }
+    let stride = cols.div_ceil(5);
+    let Some(expected) = rows.checked_mul(stride) else {
+        return false;
+    };
+    if w.len() != expected {
+        return false;
+    }
+    let rem = cols % 5;
+    w.chunks_exact(stride).all(|row| {
+        row.iter().all(|&b| b < 243) && (rem == 0 || is_canonical_pack5_tail(row[stride - 1], rem))
+    })
+}
+// Validates `rows` encoded sparse tiles (`groups` or `signs`) with canonical tail-padding enforcement.
+// Topic: ternary sparse encoding
+fn validate_prefix(mut data: &[u8], rows: usize, cols: usize, signs: bool) -> Option<&[u8]> {
+    let units = if signs { cols } else { cols.div_ceil(5) };
+    let tail_rem = if signs { 0 } else { cols % 5 };
     for _ in 0..rows {
         for start in (0..units).step_by(64) {
+            let tile_len = (units - start).min(64);
             let m = mask(&mut data)?;
-            if m & !low_mask((units - start).min(64)) != 0 {
+            if m & !low_mask(tile_len) != 0 {
                 return None;
             }
             let n = m.count_ones() as usize;
@@ -183,8 +225,17 @@ fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> O
                 if n % 8 != 0 && p.last().copied()? & !(low_mask(n % 8) as u8) != 0 {
                     return None;
                 }
-            } else if p.iter().any(|&b| b >= 243 || b == ZERO) {
-                return None;
+            } else {
+                if p.iter().any(|&b| b >= 243 || b == ZERO) {
+                    return None;
+                }
+                if tail_rem != 0
+                    && start + tile_len == units
+                    && (m & (1u64 << (tile_len - 1))) != 0
+                    && !is_canonical_pack5_tail(p.last().copied()?, tail_rem)
+                {
+                    return None;
+                }
             }
         }
     }
@@ -193,8 +244,8 @@ fn validate_prefix(mut data: &[u8], rows: usize, units: usize, signs: bool) -> O
 // Validates that `data` contains exactly `rows` encoded sparse tiles with no trailing bytes.
 // Topic: ternary sparse encoding
 #[cfg(any(target_arch = "x86_64", test))]
-fn validate(data: &[u8], rows: usize, units: usize, signs: bool) -> Option<()> {
-    validate_prefix(data, rows, units, signs)?
+fn validate(data: &[u8], rows: usize, cols: usize, signs: bool) -> Option<()> {
+    validate_prefix(data, rows, cols, signs)?
         .is_empty()
         .then_some(())
 }
@@ -360,16 +411,18 @@ fn read_bounded_stdin(min_bytes: usize, max_bytes: usize) -> Result<Vec<u8>, &'s
     }
     Ok(buf)
 }
-// Emits Linux peak RSS from `/proc/self/status` when available; no-op on other OSes.
+// Emits Linux peak RSS from `/proc/self/status` when available, or `unavailable` on other OSes.
 // Topic: ternary matvec cli
 fn report_peak_rss() {
     if let Ok(status) = fs::read_to_string("/proc/self/status") {
         if let Some(line) = status.lines().find(|s| s.starts_with("VmHWM:")) {
             if let Some(kib) = line.split_whitespace().nth(1) {
                 eprintln!("peak_rss_kib={kib}");
+                return;
             }
         }
     }
+    eprintln!("peak_rss_kib=unavailable");
 }
 // Validates `stream-*` CLI arguments, reads bounded stdin, and dispatches `session::cli`.
 // Accepts any `rows` and `cols` in `1..=8192` so boundary non-128 shapes run end-to-end.
@@ -498,7 +551,7 @@ fn run_tune_cli(
     let result = tune::run(buf, rows, cols, reps, workers, cap)?;
     write_i32_le_stdout(&result, false)
 }
-// Parses worker count, runs `parallel::run`, writes results to stdout, and reports peak RSS.
+// Parses worker count, runs `parallel::run_timed`, writes results to stdout, and reports phase timings and RSS.
 // Topic: ternary matvec cli
 fn run_parallel_cli(
     mode: &str,
@@ -516,8 +569,21 @@ fn run_parallel_cli(
         None => return Err("missing workers"),
     };
     let mut y = vec![0; rows];
-    parallel::run(mode, w, a, &mut y, workers, reps)?;
+    let metrics = parallel::run_timed(mode, w, a, &mut y, workers, reps)?;
     write_i32_le_stdout(&y, true)?;
+    let execution_ns = metrics
+        .setup_ns
+        .saturating_add(metrics.decode_ns)
+        .saturating_add(metrics.compute_ns)
+        .saturating_add(metrics.barrier_ns);
+    eprintln!(
+        "selected_mode={mode} workers={workers} weight_bytes={} setup_ns={} decode_ns={} compute_ns={} barrier_ns={} execution_ns={execution_ns}",
+        w.len(),
+        metrics.setup_ns,
+        metrics.decode_ns,
+        metrics.compute_ns,
+        metrics.barrier_ns
+    );
     report_peak_rss();
     Ok(())
 }
@@ -532,16 +598,11 @@ fn run_direct_simd_cli(
     cols: usize,
     reps: usize,
 ) -> Result<(), &'static str> {
-    let units = if mode == "signs" {
-        cols
-    } else {
-        cols.div_ceil(5)
-    };
     if mode == "packed1" {
-        if w.len() != rows * units || w.iter().any(|&b| b >= 243) {
+        if !validate_pack5_dense(w, rows, cols) {
             return Err("invalid packed1 input");
         }
-    } else if validate(w, rows, units, mode == "signs").is_none() {
+    } else if validate(w, rows, cols, mode == "signs").is_none() {
         return Err("invalid sparse input");
     }
     let acts: Vec<[i16; 5]> = a
@@ -637,6 +698,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Verifies every base-3 group code and sign pattern round-trips losslessly through sparse encoding.
+    // Topic: tests
     #[test]
     fn exhaustive_code_roundtrip() {
         // Exercise every base-3 group code, including zero 121 and a partial
@@ -644,7 +707,7 @@ mod tests {
         let codes: Vec<u8> = (0..243).collect();
         let mut compressed = Vec::new();
         encode_groups(&codes, &mut compressed);
-        assert!(validate(&compressed, 1, codes.len(), false).is_some());
+        assert!(validate(&compressed, 1, codes.len() * 5, false).is_some());
         let mut stream = compressed.as_slice();
         let mut decoded = Vec::new();
         for tile in codes.chunks(64) {
@@ -689,6 +752,8 @@ mod tests {
         }
     }
 
+    // Verifies sparse `groups` and `signs` decoders match exact reference across boundary shapes and densities.
+    // Topic: tests
     #[test]
     fn signs_and_groups_match_reference() {
         for cols in [1, 5, 63, 64, 65, 319, 320, 321, 8192] {
@@ -714,7 +779,7 @@ mod tests {
                     .sum();
                 let mut gm = Vec::new();
                 encode_groups(&pack5(&row), &mut gm);
-                assert!(validate(&gm, 1, cols.div_ceil(5), false).is_some());
+                assert!(validate(&gm, 1, cols, false).is_some());
                 let mut sg = Vec::new();
                 encode_signs(&row, &mut sg);
                 assert!(validate(&sg, 1, cols, true).is_some());
@@ -730,15 +795,17 @@ mod tests {
                         assert_eq!(y, [ref_y]);
                     }
                 }
-                for (data, units, signs) in [(&gm, cols.div_ceil(5), false), (&sg, cols, true)] {
-                    assert!(validate(&data[..data.len() - 1], 1, units, signs).is_none());
+                for (data, signs) in [(&gm, false), (&sg, true)] {
+                    assert!(validate(&data[..data.len() - 1], 1, cols, signs).is_none());
                     let mut extra = data.clone();
                     extra.push(0);
-                    assert!(validate(&extra, 1, units, signs).is_none());
+                    assert!(validate(&extra, 1, cols, signs).is_none());
                 }
             }
         }
     }
+    // Rejects invalid tile masks, out-of-range pack5 codes, non-zero sign padding, and non-canonical pack5 tails.
+    // Topic: tests
     #[test]
     fn reject_bad_masks_codes_sign_padding() {
         let mut invalid = 2u64.to_le_bytes().to_vec();
@@ -750,7 +817,24 @@ mod tests {
         for code in [121, 243, 255] {
             let mut b = 1u64.to_le_bytes().to_vec();
             b.push(code);
-            assert!(validate(&b, 1, 1, false).is_none());
+            assert!(validate(&b, 1, 5, false).is_none());
+        }
+        // Partial final 5-trit tails must carry canonical zero (trit 1) padding in dense and groups modes.
+        for cols in [1usize, 2, 3, 4, 6, 129] {
+            let rem = cols % 5;
+            let row = vec![2u8; cols];
+            let valid_dense = pack5(&row);
+            assert!(validate_pack5_dense(&valid_dense, 1, cols));
+            for bad_code in [0u8, 242u8] {
+                let mut dense_bad = valid_dense.clone();
+                *dense_bad.last_mut().unwrap() = bad_code;
+                assert!(!validate_pack5_dense(&dense_bad, 1, cols));
+                let mut groups_bad = Vec::new();
+                encode_groups(&dense_bad, &mut groups_bad);
+                assert!(validate(&groups_bad, 1, cols, false).is_none());
+            }
+            assert!(!is_canonical_pack5_tail(243, rem));
+            assert!(is_canonical_pack5_tail(121, rem));
         }
     }
 
