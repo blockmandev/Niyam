@@ -1,5 +1,5 @@
 //! M8.6: checked named leases, variable native frame and register spills.
-use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use super::{AXIOM_REPORT, check_reports, check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 use std::collections::{HashMap, HashSet};
 
@@ -53,6 +53,10 @@ impl CheckedFrame {
     pub fn ops(&self) -> &[FrameOp] {
         &self.ops
     }
+    /// Bind emitted frame-machine core bytes to the checked lease plan using
+    /// canonical LF certificate text across Windows and Unix checkouts.
+    ///
+    /// Topic: frame-machine certificate generation
     pub fn certify(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() > 512 {
             return Err(scope());
@@ -64,7 +68,7 @@ impl CheckedFrame {
             .join(",");
         let f = self.frame;
         let l = self.limit;
-        let text = format!(
+        let text = normalize_lf(&format!(
             r#"{}
 namespace NiyamGenerated
 open NiyamFrameMachine
@@ -83,7 +87,7 @@ theorem frame_machine_ok (n base : Nat) (hn : n≤{l}) (ha : base%8=0) (hw : bas
 end NiyamGenerated
 "#,
             self.text
-        );
+        ));
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         check_reports(
             &text,
@@ -135,11 +139,11 @@ fn get<'a>(live: &'a HashMap<String, Lease>, n: &str) -> Result<&'a Lease, Diagn
     live.get(n)
         .ok_or_else(|| err("E_FRAME_LIFETIME", format!("local {n} is unknown or moved")))
 }
-fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(scope());
-    };
+/// Validate the restricted `main(n: U64)` header, bounds, and initial binding
+/// for `prepare`, returning parameter name, input limit, post bound, and first local.
+///
+/// Topic: frame-machine certificate generation
+fn parse_frame_header(f: &niyam_syntax::Function) -> Result<(&str, u64, u64, &str), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(scope());
     };
@@ -151,15 +155,137 @@ fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
     let Some((first, _, expr)) = f.body.bindings.first() else {
         return Err(scope());
     };
-    if !matches!(&expr.kind,ExprKind::Name(n) if n==param)
+    if !matches!(&expr.kind, ExprKind::Name(n) if n == param)
         || first == param
         || first == "result"
         || f.body.bindings.len() > 16
     {
         return Err(scope());
     }
+    Ok((param.as_str(), limit, post, first.as_str()))
+}
+
+/// Transfer ownership of an existing live lease to `dst` without allocating a
+/// new frame slot; called by `lower_frame_bindings`.
+///
+/// Topic: frame-machine certificate generation
+fn lower_move(
+    live: &mut HashMap<String, Lease>,
+    dst: &str,
+    id: usize,
+    args: &[Expr],
+    bindings: &mut Vec<String>,
+) -> Result<(), Diagnostic> {
+    let [arg] = args else {
+        return Err(scope());
+    };
+    let ExprKind::Name(old) = &arg.kind else {
+        return Err(scope());
+    };
+    let mut lease = live
+        .remove(old)
+        .ok_or_else(|| err("E_FRAME_LIFETIME", "cannot move unknown or moved local"))?;
+    bindings.push(format!("(.move {})", lease.id));
+    lease.id = id;
+    live.insert(dst.to_owned(), lease);
+    Ok(())
+}
+
+/// Emit frame-machine instructions and compute the upper bound and Lean terms
+/// for an addition binding; called by `lower_slot`.
+///
+/// Topic: frame-machine certificate generation
+fn lower_add(
+    live: &HashMap<String, Lease>,
+    a: &Expr,
+    b: &Expr,
+    ops: &mut Vec<FrameOp>,
+) -> Result<(u64, String, String), Diagnostic> {
+    let x = get(live, name(a)?)?;
+    ops.push(FrameOp::LoadA(x.offset));
+    if let ExprKind::Number(k) = b.kind {
+        let k = u32::try_from(k)
+            .ok()
+            .filter(|n| *n < 2147483648)
+            .ok_or_else(|| {
+                err(
+                    "E_FRAME_IMMEDIATE",
+                    "add literal must fit nonnegative signed32",
+                )
+            })?;
+        ops.push(FrameOp::AddImmediate(k));
+        return Ok((
+            x.bound
+                .checked_add(u64::from(k))
+                .ok_or_else(|| err("E_FRAME_ARITH", "addition may overflow"))?,
+            format!("(.add {} (.lit {k}))", x.expr),
+            format!("(.plus {} {k})", x.id),
+        ));
+    }
+    let y = get(live, name(b)?)?;
+    ops.push(FrameOp::LoadC(y.offset));
+    ops.push(FrameOp::AddC);
+    Ok((
+        x.bound
+            .checked_add(y.bound)
+            .ok_or_else(|| err("E_FRAME_ARITH", "addition may overflow"))?,
+        format!("(.add {} {})", x.expr, y.expr),
+        format!("(.sum {} {})", x.id, y.id),
+    ))
+}
+
+/// Emit instructions and return `(bound, expr, binding)` for a non-move binding
+/// allocated in a new frame slot; called by `lower_frame_bindings`.
+///
+/// Topic: frame-machine certificate generation
+fn lower_slot(
+    live: &HashMap<String, Lease>,
+    e: &Expr,
+    ops: &mut Vec<FrameOp>,
+) -> Result<(u64, String, String), Diagnostic> {
+    match &e.kind {
+        ExprKind::Number(k) => {
+            let k =
+                u32::try_from(*k).map_err(|_| err("E_FRAME_IMMEDIATE", "literal must fit U32"))?;
+            ops.push(FrameOp::Literal(k));
+            Ok((
+                u64::from(k),
+                format!("(.lit {k})"),
+                format!("(.literal {k})"),
+            ))
+        }
+        ExprKind::Binary(Op::Add, a, b) => lower_add(live, a, b, ops),
+        _ => {
+            let x = get(live, name(e)?)?;
+            ops.push(FrameOp::LoadA(x.offset));
+            Ok((x.bound, x.expr.clone(), format!("(.copy {})", x.id)))
+        }
+    }
+}
+
+/// Accumulated lease map, frame slot count, emitted instructions, and binding
+/// records produced by `lower_frame_bindings` for `prepare`.
+///
+/// Topic: frame-machine certificate generation
+struct LoweredFrame {
+    live: HashMap<String, Lease>,
+    slots: u8,
+    ops: Vec<FrameOp>,
+    bindings: Vec<String>,
+}
+
+/// Lower every frame binding in `f`, enforcing unique binding names, live
+/// ownership on moves, and the eight-word frame slot cap; called by `prepare`.
+///
+/// Topic: frame-machine certificate generation
+fn lower_frame_bindings(
+    f: &niyam_syntax::Function,
+    param: &str,
+    first: &str,
+    limit: u64,
+) -> Result<LoweredFrame, Diagnostic> {
     let mut live = HashMap::from([(
-        first.clone(),
+        first.to_owned(),
         Lease {
             id: 0,
             offset: 0,
@@ -167,7 +293,7 @@ fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
             expr: ".input".into(),
         },
     )]);
-    let mut used = HashSet::from([param.clone(), first.clone(), "result".to_owned()]);
+    let mut used = HashSet::from([param.to_owned(), first.to_owned(), "result".to_owned()]);
     let mut slots = 1u8;
     let mut ops = vec![FrameOp::StoreA(0)];
     let mut bindings = Vec::new();
@@ -181,74 +307,13 @@ fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
         if let ExprKind::Call(fun, args) = &e.kind
             && fun == "move"
         {
-            let [arg] = args.as_slice() else {
-                return Err(scope());
-            };
-            let ExprKind::Name(old) = &arg.kind else {
-                return Err(scope());
-            };
-            let mut lease = live
-                .remove(old)
-                .ok_or_else(|| err("E_FRAME_LIFETIME", "cannot move unknown or moved local"))?;
-            bindings.push(format!("(.move {})", lease.id));
-            lease.id = id;
-            live.insert(dst.clone(), lease);
+            lower_move(&mut live, dst, id, args, &mut bindings)?;
             continue;
         }
         if slots >= 8 {
             return Err(err("E_FRAME_LIMIT", "at most eight owned word slots"));
         }
-        let (new_bound, ex, binding) = match &e.kind {
-            ExprKind::Number(k) => {
-                let k = u32::try_from(*k)
-                    .map_err(|_| err("E_FRAME_IMMEDIATE", "literal must fit U32"))?;
-                ops.push(FrameOp::Literal(k));
-                (
-                    u64::from(k),
-                    format!("(.lit {k})"),
-                    format!("(.literal {k})"),
-                )
-            }
-            ExprKind::Binary(Op::Add, a, b) => {
-                let x = get(&live, name(a)?)?;
-                ops.push(FrameOp::LoadA(x.offset));
-                if let ExprKind::Number(k) = b.kind {
-                    let k = u32::try_from(k)
-                        .ok()
-                        .filter(|n| *n < 2147483648)
-                        .ok_or_else(|| {
-                            err(
-                                "E_FRAME_IMMEDIATE",
-                                "add literal must fit nonnegative signed32",
-                            )
-                        })?;
-                    ops.push(FrameOp::AddImmediate(k));
-                    (
-                        x.bound
-                            .checked_add(u64::from(k))
-                            .ok_or_else(|| err("E_FRAME_ARITH", "addition may overflow"))?,
-                        format!("(.add {} (.lit {k}))", x.expr),
-                        format!("(.plus {} {k})", x.id),
-                    )
-                } else {
-                    let y = get(&live, name(b)?)?;
-                    ops.push(FrameOp::LoadC(y.offset));
-                    ops.push(FrameOp::AddC);
-                    (
-                        x.bound
-                            .checked_add(y.bound)
-                            .ok_or_else(|| err("E_FRAME_ARITH", "addition may overflow"))?,
-                        format!("(.add {} {})", x.expr, y.expr),
-                        format!("(.sum {} {})", x.id, y.id),
-                    )
-                }
-            }
-            _ => {
-                let x = get(&live, name(e)?)?;
-                ops.push(FrameOp::LoadA(x.offset));
-                (x.bound, x.expr.clone(), format!("(.copy {})", x.id))
-            }
-        };
+        let (new_bound, ex, binding) = lower_slot(&live, e, &mut ops)?;
         let offset = slots * 8;
         slots += 1;
         ops.push(FrameOp::StoreA(offset));
@@ -263,6 +328,30 @@ fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
         );
         bindings.push(binding);
     }
+    Ok(LoweredFrame {
+        live,
+        slots,
+        ops,
+        bindings,
+    })
+}
+
+/// Validate a variable-frame lease program and assemble its canonical LF Lean
+/// symbolic-execution certificate text.
+///
+/// Topic: frame-machine certificate generation
+fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let (param, limit, post, first) = parse_frame_header(f)?;
+    let LoweredFrame {
+        live,
+        slots,
+        mut ops,
+        bindings,
+    } = lower_frame_bindings(f, param, first, limit)?;
     let out = get(&live, name(&f.body.result)?)?;
     if out.bound > post {
         return Err(err("E_FRAME_POST", "declared result bound is too narrow"));
@@ -272,7 +361,7 @@ fn prepare(source: &str) -> Result<CheckedFrame, Diagnostic> {
     let bs = bindings.join(",");
     let instructions = ops.iter().map(|op| op.lean()).collect::<Vec<_>>().join(",");
     let (out_id, expected) = (out.id, &out.expr);
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamFrameMachine
@@ -291,7 +380,7 @@ theorem program_ok (n : Nat) (hn : n≤{limit}) : eval n expected≤{post} := by
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     Ok(CheckedFrame {
         source: source.to_owned(),
         text,

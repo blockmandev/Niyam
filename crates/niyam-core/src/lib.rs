@@ -1,22 +1,65 @@
-//! Static validation of the parsed subset, including contract types.
-use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Op, Program, Span, Type};
+//! Static validation, canonical typed IR lowering, independent IR validation,
+//! and deterministic artifact hashing for Niyam v0.1.
+pub mod ir;
+pub mod sha256;
+
+pub use ir::{
+    CORE_MODEL_VERSION, FuncId, IR_FORMAT_VERSION, IrExpr, IrExprKind, IrFunction, IrProgram,
+    IrSpecExpr, IrSpecExprKind, binary_result_type, check_contract_expr, is_canonical_nat,
+    validate_ir,
+};
+pub use sha256::{Sha256, sha256_hex};
+
+use niyam_syntax::{Block, Diagnostic, Expr, ExprKind, Function, Program, Span, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Invariant: the program has passed static type/name checks and acyclic call checks.
-/// This is NOT a mathematical safety certificate.
-pub struct CheckedProgram(Program);
+/// Statically validated program paired with its canonical topologically ordered typed IR.
+///
+/// Invariant: the program has passed static name/type checks, acyclic call checks,
+/// and independent canonical typed IR validation (`validate_ir`). This is NOT a
+/// mathematical safety certificate.
+///
+/// Topic: static validation and typed IR
+#[derive(Debug)]
+pub struct CheckedProgram {
+    program: Program,
+    ir: IrProgram,
+}
 impl CheckedProgram {
+    /// Return the parsed source functions retained for AST consumers.
+    ///
+    /// Topic: static validation and typed IR
     pub fn functions(&self) -> &[Function] {
-        &self.0.functions
+        &self.program.functions
+    }
+
+    /// Return the independently validated canonical typed IR for this program.
+    ///
+    /// Topic: canonical typed IR
+    pub fn ir(&self) -> &IrProgram {
+        &self.ir
     }
 }
 
+/// Lexical variable-name-to-type map used during static type checking.
+///
+/// Topic: static validation and typed IR
 type Env = BTreeMap<String, Type>;
+/// Top-level function signature lookup table keyed by function name.
+///
+/// Topic: static validation and typed IR
 type Signatures<'a> = BTreeMap<&'a str, &'a Function>;
 
+/// Construct a span-annotated diagnostic; called by static validation helpers.
+///
+/// Topic: static validation and typed IR
 fn error(code: &'static str, span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(code, span, message)
 }
+
+/// Verify that `actual` equals `expected` or emit `E_TYPE` at `span`.
+///
+/// Topic: static validation and typed IR
 fn require(actual: Type, expected: Type, span: Span) -> Result<(), Diagnostic> {
     if actual == expected {
         Ok(())
@@ -28,85 +71,201 @@ fn require(actual: Type, expected: Type, span: Span) -> Result<(), Diagnostic> {
         ))
     }
 }
+
+/// Shared mutable typing state threaded through expression and block type-checking;
+/// constructed by `infer` for its helper functions.
+///
+/// Topic: static validation and typed IR
+struct InferCtx<'a, 'b> {
+    env: &'a Env,
+    used: &'a mut BTreeSet<String>,
+    signatures: &'a Signatures<'b>,
+    calls: &'a mut BTreeSet<String>,
+    in_contract: bool,
+}
+
+/// Validate a contract-only decimal natural literal and return `Type::U64`; called by `infer`.
+///
+/// Topic: static validation and typed IR
+fn infer_big_number(digits: &str, span: Span, in_contract: bool) -> Result<Type, Diagnostic> {
+    if !in_contract {
+        return Err(error("E_LITERAL", span, "integer literal exceeds U64"));
+    }
+    if !is_canonical_nat(digits) {
+        return Err(error("E_LITERAL", span, "invalid contract natural literal"));
+    }
+    Ok(Type::U64)
+}
+
+/// Infer the result type of a binary operation; called by `infer`.
+///
+/// Topic: static validation and typed IR
+fn infer_binary(
+    op: niyam_syntax::Op,
+    left: &Expr,
+    right: &Expr,
+    ctx: &mut InferCtx<'_, '_>,
+) -> Result<Type, Diagnostic> {
+    let a = infer(
+        left,
+        ctx.env,
+        ctx.used,
+        ctx.signatures,
+        ctx.calls,
+        ctx.in_contract,
+    )?;
+    let b = infer(
+        right,
+        ctx.env,
+        ctx.used,
+        ctx.signatures,
+        ctx.calls,
+        ctx.in_contract,
+    )?;
+    binary_result_type(op, a, b).ok_or_else(|| {
+        error(
+            "E_TYPE",
+            right.span,
+            format!("invalid operand types ({a:?}, {b:?}) for operator {op:?}"),
+        )
+    })
+}
+
+/// Type-check an `if`/`else` expression and ensure both branches agree; called by `infer`.
+///
+/// Topic: static validation and typed IR
+fn infer_if(
+    condition: &Expr,
+    yes: &Block,
+    no: &Block,
+    ctx: &mut InferCtx<'_, '_>,
+) -> Result<Type, Diagnostic> {
+    require(
+        infer(
+            condition,
+            ctx.env,
+            ctx.used,
+            ctx.signatures,
+            ctx.calls,
+            ctx.in_contract,
+        )?,
+        Type::Bool,
+        condition.span,
+    )?;
+    let a = block(
+        yes,
+        ctx.env,
+        ctx.used,
+        ctx.signatures,
+        ctx.calls,
+        ctx.in_contract,
+    )?;
+    let b = block(
+        no,
+        ctx.env,
+        ctx.used,
+        ctx.signatures,
+        ctx.calls,
+        ctx.in_contract,
+    )?;
+    require(b, a, no.result.span)?;
+    Ok(a)
+}
+
+/// Type-check a function call expression and record its call-graph edge; called by `infer`.
+///
+/// Topic: static validation and typed IR
+fn infer_call(
+    name: &str,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut InferCtx<'_, '_>,
+) -> Result<Type, Diagnostic> {
+    if ctx.in_contract {
+        return Err(error(
+            "E_UNSUPPORTED",
+            span,
+            "calls in contracts are unsupported",
+        ));
+    }
+    let f = ctx
+        .signatures
+        .get(name)
+        .ok_or_else(|| error("E_NAME", span, format!("unknown function {name}")))?;
+    if args.len() != f.params.len() {
+        return Err(error("E_ARITY", span, "wrong number of arguments"));
+    }
+    for (arg, (_, _, ty)) in args.iter().zip(&f.params) {
+        require(
+            infer(arg, ctx.env, ctx.used, ctx.signatures, ctx.calls, false)?,
+            *ty,
+            arg.span,
+        )?;
+    }
+    ctx.calls.insert(name.to_owned());
+    Ok(f.result)
+}
+
+/// Infer the type of an expression in either executable mode (`in_contract == false`)
+/// or mathematical contract mode (`in_contract == true`); called by `block` and `contract`.
+///
+/// Topic: static validation and typed IR
 fn infer(
     expr: &Expr,
     env: &Env,
     used: &mut BTreeSet<String>,
     signatures: &Signatures<'_>,
     calls: &mut BTreeSet<String>,
+    in_contract: bool,
 ) -> Result<Type, Diagnostic> {
+    let mut ctx = InferCtx {
+        env,
+        used,
+        signatures,
+        calls,
+        in_contract,
+    };
     match &expr.kind {
         ExprKind::Number(_) => Ok(Type::U64),
+        ExprKind::BigNumber(digits) => infer_big_number(digits, expr.span, ctx.in_contract),
         ExprKind::Bool(_) => Ok(Type::Bool),
-        ExprKind::Name(name) => env
+        ExprKind::Name(name) => ctx
+            .env
             .get(name)
             .copied()
             .ok_or_else(|| error("E_NAME", expr.span, format!("unknown binding {name}"))),
         ExprKind::Not(inner) => {
             require(
-                infer(inner, env, used, signatures, calls)?,
+                infer(
+                    inner,
+                    ctx.env,
+                    ctx.used,
+                    ctx.signatures,
+                    ctx.calls,
+                    ctx.in_contract,
+                )?,
                 Type::Bool,
                 inner.span,
             )?;
             Ok(Type::Bool)
         }
-        ExprKind::Binary(op, left, right) => {
-            let a = infer(left, env, used, signatures, calls)?;
-            let b = infer(right, env, used, signatures, calls)?;
-            match op {
-                Op::Eq | Op::Ne => {
-                    require(b, a, right.span)?;
-                    Ok(Type::Bool)
-                }
-                Op::And | Op::Or => {
-                    require(a, Type::Bool, left.span)?;
-                    require(b, Type::Bool, right.span)?;
-                    Ok(Type::Bool)
-                }
-                Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-                    require(a, Type::U64, left.span)?;
-                    require(b, Type::U64, right.span)?;
-                    Ok(Type::Bool)
-                }
-                _ => {
-                    require(a, Type::U64, left.span)?;
-                    require(b, Type::U64, right.span)?;
-                    Ok(Type::U64)
-                }
-            }
-        }
-        ExprKind::If(condition, yes, no) => {
-            require(
-                infer(condition, env, used, signatures, calls)?,
-                Type::Bool,
-                condition.span,
-            )?;
-            let a = block(yes, env, used, signatures, calls)?;
-            let b = block(no, env, used, signatures, calls)?;
-            require(b, a, no.result.span)?;
-            Ok(a)
-        }
-        ExprKind::Call(name, args) => {
-            let f = signatures
-                .get(name.as_str())
-                .ok_or_else(|| error("E_NAME", expr.span, format!("unknown function {name}")))?;
-            if args.len() != f.params.len() {
-                return Err(error("E_ARITY", expr.span, "wrong number of arguments"));
-            }
-            for (arg, (_, _, ty)) in args.iter().zip(&f.params) {
-                require(infer(arg, env, used, signatures, calls)?, *ty, arg.span)?;
-            }
-            calls.insert(name.clone());
-            Ok(f.result)
-        }
+        ExprKind::Binary(op, left, right) => infer_binary(*op, left, right, &mut ctx),
+        ExprKind::If(condition, yes, no) => infer_if(condition, yes, no, &mut ctx),
+        ExprKind::Call(name, args) => infer_call(name, args, expr.span, &mut ctx),
     }
 }
+
+/// Type-check a block's immutable bindings (forbidding shadowing/duplicates)
+/// and infer the block's result type; called by `infer` and `check`.
+///
+/// Topic: static validation and typed IR
 fn block(
     block: &Block,
     parent: &Env,
     used: &mut BTreeSet<String>,
     signatures: &Signatures<'_>,
     calls: &mut BTreeSet<String>,
+    in_contract: bool,
 ) -> Result<Type, Diagnostic> {
     let mut env = parent.clone();
     for (name, span, expression) in &block.bindings {
@@ -117,14 +276,20 @@ fn block(
                 format!("duplicate binding {name}"),
             ));
         }
-        let ty = infer(expression, &env, used, signatures, calls)?;
+        let ty = infer(expression, &env, used, signatures, calls, in_contract)?;
         env.insert(name.clone(), ty);
     }
-    infer(&block.result, &env, used, signatures, calls)
+    infer(&block.result, &env, used, signatures, calls, in_contract)
 }
 
-// Contract syntax is deliberately effect-free and excludes user calls or local bindings.
+/// Validate that a contract expression is pure, excludes calls and local bindings,
+/// allows unbounded natural literals, and has Boolean type; called by `check`.
+///
+/// Topic: static validation and typed IR
 fn contract(expr: &Expr, env: &Env) -> Result<(), Diagnostic> {
+    /// Reject calls and local `let` bindings inside contract expressions; called by `contract`.
+    ///
+    /// Topic: static validation and typed IR
     fn allowed(e: &Expr) -> Result<(), Diagnostic> {
         match &e.kind {
             ExprKind::Call(_, _) => Err(error(
@@ -160,12 +325,17 @@ fn contract(expr: &Expr, env: &Env) -> Result<(), Diagnostic> {
             &mut BTreeSet::new(),
             &BTreeMap::new(),
             &mut BTreeSet::new(),
+            true,
         )?,
         Type::Bool,
         expr.span,
     )
 }
 
+/// Depth-first call-graph traversal rejecting direct or mutual recursion with `E_RECURSION`;
+/// called by `check`.
+///
+/// Topic: static validation and typed IR
 fn visit(
     name: &str,
     edges: &BTreeMap<String, BTreeSet<String>>,
@@ -191,8 +361,11 @@ fn visit(
     Ok(())
 }
 
+/// Statically validate a parsed Niyam v0.1 program and lower it into a validated
+/// canonical typed IR module (`CheckedProgram`).
+///
+/// Topic: static validation and typed IR
 pub fn check(program: Program, executable: bool) -> Result<CheckedProgram, Diagnostic> {
-    // Parsed programs are bounded by the lexer. Public callers must obtain ASTs from the parser.
     let mut signatures = BTreeMap::new();
     for f in &program.functions {
         if signatures.insert(f.name.as_str(), f).is_some() {
@@ -235,7 +408,7 @@ pub fn check(program: Program, executable: bool) -> Result<CheckedProgram, Diagn
             contract(post, &post_env)?;
         }
         require(
-            block(&f.body, &env, &mut used, &signatures, &mut calls)?,
+            block(&f.body, &env, &mut used, &signatures, &mut calls, false)?,
             f.result,
             f.body.result.span,
         )?;
@@ -246,5 +419,46 @@ pub fn check(program: Program, executable: bool) -> Result<CheckedProgram, Diagn
     for f in &program.functions {
         visit(&f.name, &edges, &signatures, &mut active, &mut done)?;
     }
-    Ok(CheckedProgram(program))
+    let ir = ir::lower_program_to_ir(&program, &edges, executable)?;
+    Ok(CheckedProgram { program, ir })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verify contract validation rejects user calls, local bindings, `result` in `requires`,
+    /// and non-Boolean contracts while admitting unbounded contract literals.
+    ///
+    /// Topic: tests
+    #[test]
+    fn static_contract_admission_and_rejection() {
+        let ok = "fn f(x: U64) -> U64 requires x < 18446744073709551616 ensures result == x + 1 { x + 1 }";
+        let checked = check(niyam_syntax::parse(ok).unwrap(), false).unwrap();
+        assert_eq!(checked.ir().functions.len(), 1);
+        assert!(checked.ir().main.is_none());
+
+        for (src, code) in [
+            ("fn f(x: U64) -> U64 requires result == x { x }", "E_NAME"),
+            (
+                "fn g(x: U64) -> U64 { x } fn f(x: U64) -> U64 requires g(x) == x { x }",
+                "E_UNSUPPORTED",
+            ),
+            (
+                "fn f(x: U64) -> U64 requires if true { let y = 1; y == 1 } else { true } { x }",
+                "E_UNSUPPORTED",
+            ),
+            ("fn f(x: U64) -> U64 requires x + 1 { x }", "E_TYPE"),
+            ("fn f(x: U64) -> U64 ensures x + 1 { x }", "E_TYPE"),
+        ] {
+            let err = check(niyam_syntax::parse(src).unwrap(), false).unwrap_err();
+            assert_eq!(err.code, code, "source: {src}");
+        }
+        let main_err = check(
+            niyam_syntax::parse("fn main(x: U64) -> U64 { x }").unwrap(),
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(main_err.code, "E_MAIN");
+    }
 }

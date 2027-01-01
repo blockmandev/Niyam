@@ -4,8 +4,11 @@ Optimization is accepted only when it preserves the original typed
 operation, error behavior, ownership/effects and numerical semantics.
 A cost model must show benefit on the target; mathematical equality
 alone is not an optimization. E2 supplies a data/effect DAG to transform.
-These capabilities are planned except the two abstract law families
-checked by OptimizationLaws.lean. They are not active compiler rewrites.
+The Lean proof layer (`proofs/OptimizationLaws.lean`) checks both the original
+foundational laws (`NiyamOptimizationLaws`) and bounded active checked-word
+rewrite and tree-reduction proofs (`NiyamActiveOptimization`). Active rewrites
+are not enabled inside `niyam-cli` native compilation until lowering and P1
+cost-benefit gates pass.
 
 | Track | Method | Required proof and benefit |
 | --- | --- | --- |
@@ -60,6 +63,59 @@ subtraction or wrapping is assumed. Widen intermediate products or
 prove bounds, then prove final checked-word equivalence. B a power
 of two can enable a shift and a smaller deficit product, but normal
 machine multiplication can be faster. Benchmark before selecting.
+
+## Active checked-word rewrite proofs and bounded E5 scope
+
+`proofs/OptimizationLaws.lean` is checked strictly axiom-free under pinned Lean
+4.19.0 (zero `sorry`, zero `admit`, zero axioms across all 29 named theorems),
+and `niyam r9-certify opt` replays the bounded `NiyamActiveOptimization`
+certificate envelope:
+
+- `NiyamOptimizationLaws` (3 axiom-free theorems): `reduce_append`,
+  `add_mul_exact`, and `complement_product`.
+- `NiyamActiveOptimization` (26 axiom-free theorems):
+  - **Checked-word boundedness & fault-preserving rewrites:** `chkVal_lt`,
+    `evalBin_bounded`, `evalOpt_bounded`, axiom-free `nat_div_one`,
+    `add_zero_right_sound`, `add_zero_left_sound`, `sub_zero_right_sound`,
+    `mul_one_right_sound`, `mul_one_left_sound`, `div_one_right_sound`,
+    `const_fold_add_sound`, `const_fold_mul_sound`,
+    `complement_mul_checked_sound`, `simplifyAdd_sound`, `simplifySub_sound`,
+    `simplifyMul_sound`, `simplifyDiv_sound`, `rewriteOnce_sound`, and
+    `rewriteBounded_sound` (proving up to `fuel` bounded rewrite passes
+    preserve both exact U64 values and ordered `overflow`/`underflow`/`divZero`
+    faults).
+  - **Tree-shape-independent ordered reduction:** `reduceTree_eq_seq` and
+    `reduceTree_shape_independent` (proving any balanced parallel/distributed
+    reduction tree matches sequential `reduce` over the flattened sequence).
+  - **Negative counterexamples & quota rejection:**
+    `unsafe_mul_zero_masks_fault` (proving `0 * (1 / 0)` raises `divZero` and
+    cannot be rewritten to `0` without a totality proof),
+    `unsafe_reassoc_changes_overflow` (proving unchecked `(u64Max + 1) - 1`
+    vs. `u64Max + (1 - 1)` alters overflow behavior),
+    `rejects_rewrite_budget_nodes` (`> 4,096` e-graph nodes), and
+    `rejects_rewrite_budget_steps` (`> 256` rewrite steps).
+
+### Deterministic resource bounds, thresholds, and TCB boundary
+
+- **Resource bounds (fail-closed):** Bounded E5 rewriting and equality
+  saturation cap e-graph nodes at `<= 4,096`, e-classes at `<= 1,024`, rewrite
+  iterations at `<= 256`, proof-replay memory at `<= 64 MiB`, and Lean replay
+  at `<= 30 s` target (`90 s` hard cap). Exceeding any budget fails closed
+  without silent partial rewrites. Parallel associative reductions enforce
+  `1 <= P <= 64` workers with `O(P)` auxiliary coordination state
+  (`P * 64 B + 64 B`) and `256 KiB` host worker stacks (not zero total RSS).
+- **Target promotion thresholds:** `100%` exact value and ordered arithmetic
+  fault parity across original and rewritten programs verified before timing;
+  any active compiler rewrite must demonstrate `>= 10%` measured compute-time
+  or static instruction/byte reduction on pinned Linux x86-64 (P1 protocol,
+  warmup + `>= 15` samples) without increasing peak RSS by `> 5%`; parallel
+  associative reduction is dispatched only above break-even granularity where
+  sync overhead stays `<= 15%`.
+- **Explicit TCB boundary:** `proofs/OptimizationLaws.lean` proves abstract
+  checked-expression and reduction-tree semantics only. Host Rust rewriters,
+  parallel reduction thread scheduling, OS runtime/memory accounting, SIMD
+  intrinsics, and any rewrite not yet lowered and decoded to emitted native
+  machine bytes remain outside proved machine-code guarantees.
 
 ## Research references
 

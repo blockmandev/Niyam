@@ -1,8 +1,13 @@
-# M8.5 — native two-slot stack-memory verification (experimental)
+# M8.5 — bounded two-slot stack-memory core (experimental)
 
-The opt-in `build-stack-machine` and `verify-stack-machine` commands
-admit regular existing source syntax in a restricted shape, not a
-general-purpose stack allocator or native heap.
+The opt-in `build-stack-machine` and `verify-stack-machine` commands admit a
+restricted unary `U64` source shape with two distinct immutable stack locals,
+not a general-purpose stack allocator, general M8.9 calls, or native heap.
+Direct ELF64 emission, independent ELF64 layout checks, Lean `4.19.0` proof
+checking (`proofs/StackMachine.lean` + IO1 `proofs/NativeIO.lean`), and
+`verify-stack-machine` replay run deterministically across Windows, macOS, and
+Linux hosts using canonical LF serialization (`niyam-stack-machine-v2`).
+Executing the emitted ELF64 binary requires Linux x86-64.
 
 ```niyam
 fn main(n: U64) -> U64
@@ -15,62 +20,71 @@ fn main(n: U64) -> U64
 }
 ```
 
-One unary U64 main, two distinct immutable locals (first equals the
-input; second equals first plus a nonnegative signed-32-bit literal),
-a comparison of either local against a nonnegative signed-32-bit
-literal, and either local returned from each arm. The literal input
-bound plus the increment must fit U64 and the result bound must cover
-both possible return values. No additional bindings, recursion,
-arbitrary pointers, user-directed offsets, or loops in this profile.
+One unary `U64` `main`, two distinct immutable locals (first equals the input;
+second equals first plus a nonnegative signed-32-bit literal), a comparison of
+either local against a nonnegative signed-32-bit literal, and either local
+returned from each arm. Input bound plus increment must fit `U64`, and the
+postcondition bound must cover both arms. No additional bindings, recursion,
+arbitrary pointers, user-directed offsets, loops, or M8.9 calls are admitted.
 
-## Actual machine core and proof
+## Declared x86-64 instruction subset and ELF64 invariants
 
-The emitter allocates a 16-byte stack frame using SUB RSP,16. It
-initializes two distinct 8-byte words at offsets 0 and 8, reloads the
-selected guard/result local with MOV, branches, and releases the same
-16 bytes at the common exit using ADD RSP,16. The core is 49 bytes.
-The independent Lean instruction decoder checks actual opcodes,
-RSP-relative displacements, immediate values and relative branch
-targets. It rejects any displacement outside the two slots.
+- **ELF64 layout (`0..176`) and IO1 adapters (`176..253`, last 64 bytes):**
+  validated by `niyam_proof::validate_direct_elf64` (magic, `ELFCLASS64`,
+  `ELFDATA2LSB`, `ET_DYN`, `EM_X86_64`, `e_entry = 176`, single non-WX RX
+  `PT_LOAD`, non-executable RW `PT_GNU_STACK`, 317..=512 bytes) and
+  `proofs/NativeIO.lean` (`io.lean`).
+- **Modeled core registers, flags, and stack frame (49 bytes):** `pc`, `rax`,
+  `rsp`, `cf`, `zf`, and an owned 16-byte stack frame containing two disjoint
+  8-byte slots at `[rsp+0]` and `[rsp+8]`.
+- **Modeled stack-core instructions:** `sub rsp, 16`, `mov [rsp+0], rax`,
+  `add rax, imm32`, `mov [rsp+8], rax`, `mov rax, [rsp+0|8]`,
+  `cmp rax, imm32`, forward `jae rel8` / `jmp rel8`, and `add rsp, 16`.
+- **Out-of-subset rejection:** any opcode, register, flag, or displacement
+  outside `{0, 8}` fails decoding in `proofs/StackMachine.lean`
+  (`E_PROOF_REJECTED`).
 
-The partial instruction model explicitly represents ownership of
-the live frame and each slot's initialization. Successful loads
-require a live frame and initialized word; stores require a live
-frame and a bounded word. Every successful memory access is in
-the frame (including the full eight-byte width), with aligned
-base and offsets and no address overflow. The two slots are disjoint.
-The source-bound theorem establishes a finite safe trace for
-every admitted input and every abstract aligned frame base with
-a non-wrapping end address, returns the mathematical result, restores
-RSP and revokes ownership of the frame on the common exit. A missing
-instruction marks the modeled core boundary. The 16 generic named
-theorems are axiom-free; negative model cases include use before
-initialization, access/release after cleanup, duplicate allocation,
-and invalid displacements.
+## Machine-core proof and TCB boundary
 
-The frame model assumes that the initial stack region is mapped,
-writable, aligned and exclusively available to the core. It models
-two U64 words, not arbitrary byte-aliasing or external pointers.
-The hand-written x86 subset model, actual CPU conformance, source
-bridge, ELF/core boundary, input parser, output adapter and OS
-remain trusted. Stack bytes are not zeroized on release, and no
-claim about secret erasure or general memory safety is made.
-No heap allocation occurs in this core; arbitrary heap ownership,
-dynamic allocations, general spill allocation, caller frames and
-wrapper memory are future work. The entire ELF is independently
-regenerated exactly; a wholly replaced valid bundle still needs
-an external trusted digest or publisher signature.
+`proofs/StackMachine.lean` checks **16** generic named theorems completely
+axiom-free under pinned Lean `4.19.0`. The partial instruction model tracks
+live frame ownership and per-slot initialization, requiring live/initialized
+slots for loads and live/in-bounds aligned 8-byte writes for stores. The
+source-bound theorem proves a finite safe trace for every admitted input and
+non-wrapping aligned frame base, returning the mathematical result on both
+conditional arms, restoring `rsp`, and revoking frame ownership on exit.
+Negative Lean tests reject use-before-init, access/release after cleanup,
+duplicate allocation, and out-of-frame displacements.
+
+Explicitly **in the TCB**:
+
+- The Linux kernel ELF loader, virtual memory, and initial mapped/writable/
+  aligned/exclusive stack region backing `rsp`, plus the `write`/`exit` syscall
+  ABI.
+- Process `argv`/`envp` delivery and unmodeled parser/printer block boundaries
+  in `NativeIO.lean` (see [NATIVE_IO.md](NATIVE_IO.md)).
+- CPU microarchitecture and x86-64 ISA conformance beyond the modeled subset,
+  and fidelity of the hand-written `StackMachine.lean` model to hardware.
+- Rust-side source-to-plan lowering (`CheckedStack::plan`), admission guard
+  emission before the core slice, and the emitter-supplied core slice range.
+- Pinned Lean `4.19.0`, Rust toolchain, filesystem, and host OS.
+
+Stack bytes are not zeroized on release; no secret erasure, general memory
+safety, heap allocation, or M8.9 general calls claim is made. Full ELF byte
+regeneration rejects tampering (including forged `io.lean` or `manifest.txt`
+hashes) on `verify-stack-machine`.
 
 ## Reproduction
 
 ```sh
-export NIYAM_LEAN=/path/to/lean
+export NIYAM_LEAN=/path/to/pinned/lean
 cargo build --release --locked -p niyam-cli
 bundle=$(target/release/niyam build-stack-machine examples/stack_locals.nym 512)
 target/release/niyam verify-stack-machine "$bundle" 512
+# On Linux x86-64:
 "$bundle/program" 49
 # 52
 ```
 
-Run `NIYAM_LEAN=/path/to/lean bash benchmarks/stack-machine-size.sh`
-to reproduce the measured binaries, including a U64 boundary fixture.
+Run `NIYAM_LEAN=/path/to/lean bash benchmarks/stack-machine-size.sh` to
+reproduce the measured binaries, including a `U64` boundary fixture.

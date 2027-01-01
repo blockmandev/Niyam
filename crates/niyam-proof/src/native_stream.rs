@@ -1,6 +1,6 @@
 //! E3: source-bound register-only first-square stream and independent
 //! fixed native block decoder. No runtime collection or heap is admitted.
-use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use super::{AXIOM_REPORT, check_reports, check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/NativeStream.lean");
@@ -24,6 +24,10 @@ impl CheckedNativeStream {
         self.divisor
     }
 
+    /// Bind emitted stream-scan core bytes to the checked obligation using
+    /// canonical LF text across Windows and Unix checkouts.
+    ///
+    /// Topic: native-stream certificate generation
     pub fn certify(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() != 73 {
             return Err(err("E_STREAM_CORE", "expected 73-byte block"));
@@ -35,7 +39,7 @@ impl CheckedNativeStream {
             .join(",");
         let l = self.limit;
         let d = self.divisor;
-        let mut text = format!(
+        let mut text = normalize_lf(&format!(
             r#"{}
 namespace NiyamGenerated
 open NiyamNativeStream
@@ -55,7 +59,7 @@ theorem stream_word_safe (n i : Nat) (hn : n≤{l}) (hi : i<n) :
 #print axioms stream_word_safe
 "#,
             self.text
-        );
+        ));
         let mut reports = vec![
             AXIOM_REPORT,
             "'NiyamGenerated.exact_stream_decode' does not depend on any axioms",
@@ -64,7 +68,7 @@ theorem stream_word_safe (n i : Nat) (hn : n≤{l}) (hi : i<n) :
             "'NiyamGenerated.stream_word_safe' does not depend on any axioms",
         ];
         if u64::from(l) * u64::from(l) < d {
-            text.push_str(&format!(
+            text.push_str(&normalize_lf(&format!(
                 r#"
 theorem stream_full_scan (n : Nat) (hn : n≤{l}) :
     decodedRun streamBytes n=some (Search.miss n) := by
@@ -72,13 +76,27 @@ theorem stream_full_scan (n : Nat) (hn : n≤{l}) :
   rw [(stream_admitted n hn).1,full_scan n {d} h]
 #print axioms stream_full_scan
 "#
-            ));
+            )));
             reports.push("'NiyamGenerated.stream_full_scan' does not depend on any axioms");
         }
         text.push_str("end NiyamGenerated\n");
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         check_reports(&text, &lean, &reports)?;
         Ok(text)
+    }
+
+    /// Certify both the 73-byte single-worker native stream core and the
+    /// bounded `NiyamScalableStream` multi-worker/distributed envelope for
+    /// `workers` (`1..=64`).
+    ///
+    /// Topic: native-stream certificate generation
+    pub fn certify_scalable(&self, bytes: &[u8], workers: usize) -> Result<String, Diagnostic> {
+        let mut combined = self.certify(bytes)?;
+        let scalable =
+            super::verify_scalable_stream_certificate(self.limit, self.divisor, workers)?;
+        combined.push('\n');
+        combined.push_str(&scalable);
+        Ok(combined)
     }
 }
 fn scope() -> Diagnostic {
@@ -100,6 +118,10 @@ fn le_literal(e: &Expr, name: &str) -> Result<u64, Diagnostic> {
         Err(scope())
     }
 }
+/// Validate a bounded native-stream program and assemble its canonical LF
+/// Lean proof obligation text.
+///
+/// Topic: native-stream certificate generation
 fn prepare(source: &str) -> Result<CheckedNativeStream, Diagnostic> {
     let p = niyam_syntax::parse(source)?;
     let [f] = p.functions.as_slice() else {
@@ -138,7 +160,7 @@ fn prepare(source: &str) -> Result<CheckedNativeStream, Diagnostic> {
             "result bound must cover limit squared",
         ));
     }
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamNativeStream
@@ -149,7 +171,7 @@ theorem program_ok (n : Nat) (hn : n≤{limit}) :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     Ok(CheckedNativeStream {
         source: source.to_owned(),
         text,
@@ -183,6 +205,32 @@ mod tests {
         }
         assert!(prepare(include_str!("../../../examples/native_stream_full.nym")).is_ok());
         assert!(prepare(include_str!("../../../examples/native_stream_boundary.nym")).is_ok());
+    }
+
+    /// Verify `certify_scalable` rejects truncated core bytes and out-of-range
+    /// worker counts fail-closed before launching Lean.
+    ///
+    /// Topic: tests
+    #[test]
+    fn certify_scalable_rejects_bad_core_and_workers() {
+        let proof = prepare(GOOD).unwrap();
+        assert_eq!(
+            proof.certify_scalable(&[0u8; 72], 4).unwrap_err().code,
+            "E_STREAM_CORE"
+        );
+        // Zero/excess worker checks fail before Lean when testing the scalable envelope directly.
+        assert_eq!(
+            super::super::verify_scalable_stream_certificate(proof.limit(), proof.divisor(), 0)
+                .unwrap_err()
+                .code,
+            "E_EXEC_BOUNDS"
+        );
+        assert_eq!(
+            super::super::verify_scalable_stream_certificate(proof.limit(), proof.divisor(), 65)
+                .unwrap_err()
+                .code,
+            "E_EXEC_BOUNDS"
+        );
     }
     #[test]
     #[ignore = "requires pinned Lean"]

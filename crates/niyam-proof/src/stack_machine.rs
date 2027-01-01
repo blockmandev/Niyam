@@ -1,5 +1,5 @@
 //! M8.5: exact source-bound two-local stack frame with instruction model.
-use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use super::{AXIOM_REPORT, check_reports, check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/StackMachine.lean");
@@ -44,6 +44,10 @@ impl CheckedStack {
     pub fn plan(&self) -> StackPlan {
         self.plan
     }
+    /// Bind emitted stack-machine core bytes to the checked plan in canonical
+    /// LF form so certificates match across Windows and Unix checkouts.
+    ///
+    /// Topic: stack-machine certificate generation
     pub fn certify(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() > 64 {
             return Err(scope());
@@ -62,7 +66,7 @@ impl CheckedStack {
             else_slot,
         } = self.plan;
         let (g, t, e) = (guard.lean(), then_slot.lean(), else_slot.lean());
-        let text = format!(
+        let text = normalize_lf(&format!(
             r#"{}
 namespace NiyamGenerated
 open NiyamStackMachine
@@ -81,7 +85,7 @@ theorem stack_machine_ok (n base : Nat) (hn : n ≤ {limit})
 end NiyamGenerated
 "#,
             self.text
-        );
+        ));
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         check_reports(
             &text,
@@ -129,11 +133,11 @@ fn side(e: &Expr, a: &str, b: &str) -> Result<StackSlot, Diagnostic> {
         Err(scope())
     }
 }
-fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(scope());
-    };
+/// Validate the restricted `main(n: U64)` signature and precondition/postcondition
+/// bounds for `prepare`.
+///
+/// Topic: stack-machine certificate generation
+fn parse_stack_header(f: &niyam_syntax::Function) -> Result<(&str, u64, u64), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(scope());
     };
@@ -142,6 +146,17 @@ fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
     }
     let limit = binary(f.requires.as_ref().ok_or_else(scope)?, Op::Le, param)?;
     let post = binary(f.ensures.as_ref().ok_or_else(scope)?, Op::Le, "result")?;
+    Ok((param.as_str(), limit, post))
+}
+
+/// Validate the two stack-slot bindings and return their names plus the
+/// increment literal; called by `prepare`.
+///
+/// Topic: stack-machine certificate generation
+fn parse_stack_bindings<'a>(
+    f: &'a niyam_syntax::Function,
+    param: &str,
+) -> Result<(&'a str, &'a str, u64), Diagnostic> {
     let [(a, _, x), (b, _, y)] = f.body.bindings.as_slice() else {
         return Err(scope());
     };
@@ -149,7 +164,19 @@ fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
         return Err(scope());
     }
     let k = binary(y, Op::Add, a)?;
-    let ExprKind::If(cond, yes, no) = &f.body.result.kind else {
+    Ok((a.as_str(), b.as_str(), k))
+}
+
+/// Validate the trailing conditional branch over the two stack locals and
+/// return its pivot and slot selectors; called by `prepare`.
+///
+/// Topic: stack-machine certificate generation
+fn parse_stack_branch(
+    result: &Expr,
+    a: &str,
+    b: &str,
+) -> Result<(u64, StackSlot, StackSlot, StackSlot), Diagnostic> {
+    let ExprKind::If(cond, yes, no) = &result.kind else {
         return Err(scope());
     };
     let ExprKind::Binary(Op::Lt, g, p) = &cond.kind else {
@@ -162,6 +189,21 @@ fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
     let guard = side(g, a, b)?;
     let then_slot = side(&yes.result, a, b)?;
     let else_slot = side(&no.result, a, b)?;
+    Ok((pivot, guard, then_slot, else_slot))
+}
+
+/// Validate a bounded stack-machine local program and assemble its canonical LF
+/// Lean proof obligation text.
+///
+/// Topic: stack-machine certificate generation
+fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let (param, limit, post) = parse_stack_header(f)?;
+    let (a, b, k) = parse_stack_bindings(f, param)?;
+    let (pivot, guard, then_slot, else_slot) = parse_stack_branch(&f.body.result, a, b)?;
     if k >= 2147483648 || pivot >= 2147483648 {
         return Err(err(
             "E_STACK_IMMEDIATE",
@@ -178,7 +220,7 @@ fn prepare(source: &str) -> Result<CheckedStack, Diagnostic> {
         ));
     }
     let (g, t, e) = (guard.lean(), then_slot.lean(), else_slot.lean());
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamStackMachine
@@ -189,7 +231,7 @@ theorem program_ok (n : Nat) (hn : n ≤ {limit}) :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     Ok(CheckedStack {
         source: source.to_owned(),
         text,

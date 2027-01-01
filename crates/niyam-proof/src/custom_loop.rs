@@ -1,7 +1,7 @@
 //! M8.1 custom single-state bounded loop with independently checked range
 //! witnesses. Rust proposes bounds; Lean proves initialization, preservation,
 //! checked evaluation and exact iteration count for every admitted input.
-use super::{check_text, env, err};
+use super::{check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/CustomLoop.lean");
@@ -82,7 +82,11 @@ fn num(e: &Expr) -> Result<u64, Diagnostic> {
 fn named(e: &Expr, n: &str) -> bool {
     matches!(&e.kind, ExprKind::Name(s) if s == n)
 }
-fn range(e: &Expr, name: &str) -> Result<(u64, u64), Diagnostic> {
+/// Parse an inclusive interval predicate `name >= lo && name <= hi` and reject
+/// inverted bounds; shared with `heap_machine` for loop-invariant validation.
+///
+/// Topic: custom-loop certificate generation
+pub(crate) fn range(e: &Expr, name: &str) -> Result<(u64, u64), Diagnostic> {
     let ExprKind::Binary(Op::And, a, b) = &e.kind else {
         return Err(scope());
     };
@@ -97,7 +101,11 @@ fn range(e: &Expr, name: &str) -> Result<(u64, u64), Diagnostic> {
     }
     let (lo, hi) = (num(lo)?, num(hi)?);
     if lo > hi {
-        return Err(invariant("empty interval"));
+        return Err(Diagnostic::new(
+            "E_CUSTOM_LOOP_INVARIANT",
+            e.span,
+            "empty interval",
+        ));
     }
     Ok((lo, hi))
 }
@@ -118,7 +126,11 @@ fn tree(e: &Expr, fuel: &mut usize) -> Result<LoopTree, Diagnostic> {
         _ => return Err(scope()),
     })
 }
-fn step(e: &Expr) -> Result<LoopStep, Diagnostic> {
+/// Parse a loop transition expression (`Assign` or pivoted `Choose`); shared
+/// with `heap_machine` for M8.8 bounded heap-loop verification.
+///
+/// Topic: custom-loop certificate generation
+pub(crate) fn step(e: &Expr) -> Result<LoopStep, Diagnostic> {
     let mut fuel = 32;
     if let ExprKind::If(c, a, b) = &e.kind {
         let ExprKind::Binary(Op::Lt, x, p) = &c.kind else {
@@ -136,13 +148,21 @@ fn step(e: &Expr) -> Result<LoopStep, Diagnostic> {
         Ok(LoopStep::Assign(tree(e, &mut fuel)?))
     }
 }
-struct Witness {
-    lo: u64,
-    hi: u64,
-    term: String,
+/// Conservative interval witness `[lo, hi]` paired with its Lean proof term;
+/// produced by `witness` and validated by `preserved`.
+///
+/// Topic: custom-loop certificate generation
+pub(crate) struct Witness {
+    pub(crate) lo: u64,
+    pub(crate) hi: u64,
+    pub(crate) term: String,
 }
 const DECIDE: &str = "(of_decide_eq_true rfl)";
-fn witness(t: &LoopTree, lo: u64, hi: u64) -> Result<Witness, Diagnostic> {
+/// Compute a conservative U64 range witness and Lean proof term for `LoopTree`
+/// assuming `state ∈ [lo, hi]`; shared with `heap_machine`.
+///
+/// Topic: custom-loop certificate generation
+pub(crate) fn witness(t: &LoopTree, lo: u64, hi: u64) -> Result<Witness, Diagnostic> {
     let overflow = || invariant("cannot establish U64 bounds for every invariant state");
     Ok(match t {
         LoopTree::State => Witness {
@@ -182,7 +202,11 @@ fn witness(t: &LoopTree, lo: u64, hi: u64) -> Result<Witness, Diagnostic> {
         }
     })
 }
-fn preserved(w: &Witness, lo: u64, hi: u64) -> Result<(), Diagnostic> {
+/// Verify that a computed range `Witness` lies within the declared invariant
+/// interval `[lo, hi]`; shared with `heap_machine`.
+///
+/// Topic: custom-loop certificate generation
+pub(crate) fn preserved(w: &Witness, lo: u64, hi: u64) -> Result<(), Diagnostic> {
     if w.lo < lo || w.hi > hi {
         return Err(invariant(
             "loop body does not conservatively preserve the declared interval",
@@ -214,11 +238,11 @@ fn preservation(s: &LoopStep, lo: u64, hi: u64) -> Result<String, Diagnostic> {
         }
     }
 }
-fn prepare(source: &str) -> Result<CheckedCustomLoop, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(scope());
-    };
+/// Validate the restricted `main(n: U64)` signature and loop bound precondition
+/// for `prepare`, returning the parameter name and checked iteration limit.
+///
+/// Topic: custom-loop certificate generation
+fn parse_loop_header(f: &niyam_syntax::Function) -> Result<(&str, u64), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(scope());
     };
@@ -243,6 +267,17 @@ fn prepare(source: &str) -> Result<CheckedCustomLoop, Diagnostic> {
             "iteration limit exceeds 10000000",
         ));
     }
+    Ok((param.as_str(), count_limit))
+}
+
+/// Validate the `repeat_verified` call arguments, invariant bounds, and
+/// postcondition implication for `prepare`.
+///
+/// Topic: custom-loop certificate generation
+fn parse_loop_bounds<'a>(
+    f: &'a niyam_syntax::Function,
+    param: &str,
+) -> Result<(u64, u64, u64, u64, u64, &'a Expr), Diagnostic> {
     let ExprKind::Call(name, args) = &f.body.result.kind else {
         return Err(scope());
     };
@@ -261,10 +296,24 @@ fn prepare(source: &str) -> Result<CheckedCustomLoop, Diagnostic> {
     if post_lo > lo || post_hi < hi {
         return Err(invariant("invariant does not imply postcondition"));
     }
+    Ok((seed, lo, hi, post_lo, post_hi, body))
+}
+
+/// Validate a custom-invariant loop program and assemble its canonical LF
+/// Lean preservation and bounded-execution certificate text.
+///
+/// Topic: custom-loop certificate generation
+fn prepare(source: &str) -> Result<CheckedCustomLoop, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let (param, count_limit) = parse_loop_header(f)?;
+    let (seed, lo, hi, post_lo, post_hi, body) = parse_loop_bounds(f, param)?;
     let step = step(body)?;
     let proof = preservation(&step, lo, hi)?;
     let step_text = step.lean();
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamCustomLoop
@@ -279,7 +328,7 @@ theorem program_ok (n : Nat) (hn : n ≤ {count_limit}) :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     if text.len() > 262_144 {
         return Err(err("E_CUSTOM_LOOP_LIMIT", "certificate exceeds size limit"));
     }

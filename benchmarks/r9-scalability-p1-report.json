@@ -1,0 +1,68 @@
+{
+  "schema_version": "niyam-r9-p1-v1",
+  "protocol": "P1",
+  "artifacts": {
+    "samples_tsv": "r9-scalability-p1-samples.tsv",
+    "summary_csv": "r9-scalability-p1-summary.csv"
+  },
+  "environment": {
+    "commit": "9263e364408f798928c51c31734a5e2cd65c5986",
+    "os": "windows",
+    "arch": "x86_64",
+    "kernel": "Windows_NT",
+    "cpu_model": "Intel64 Family 6 Model 167 Stepping 1, GenuineIntel",
+    "cpu_flags": "sse2 sse4.2 avx avx2 avx512f",
+    "logical_cores": 12,
+    "affinity": "unavailable (host OS scheduler default; no affinity pin)",
+    "governor": "unavailable",
+    "rss_method": "unavailable (portable zero-unsafe stdlib; no /proc on host OS)"
+  },
+  "declared_bounds": {
+    "max_nodes": 100000,
+    "max_edges": 500000,
+    "max_scalar_dag_nodes": 256,
+    "max_workers": 64,
+    "worker_stack_bytes": 262144,
+    "max_worker_queue": 1024,
+    "max_channel_depth": 64,
+    "max_partitions": 64,
+    "max_partition_payload_bytes": 1048576,
+    "max_retries": 3,
+    "aux_slot_bytes": 64,
+    "aux_shared_bytes": 64,
+    "max_egraph_nodes": 4096,
+    "max_rewrite_steps": 256
+  },
+  "parity_gate": {
+    "passed": true,
+    "stream_cases_checked": 22,
+    "dag_cases_checked": 36,
+    "opt_cases_checked": 8,
+    "dist_cases_checked": 8,
+    "negative_cases_rejected": 9
+  },
+  "summaries": [
+    {"workload": "stream_full_scan", "items": 10000000, "workers": 1, "warmup": 3, "samples": 15, "median_ns": 26384900.00, "iqr_ns": 474000.00, "mad_ns": 262200.00, "stddev_ns": 563580.96, "p95_ns": 27853300, "p99_ns": 27853300, "min_ns": 25633300, "max_ns": 27853300, "setup_median_ns": 100.00, "decode_median_ns": 600.00, "compute_median_ns": 26383900.00, "sync_median_ns": 0.00, "speedup_vs_p1": 1.0000, "efficiency": 1.0000, "throughput_items_per_sec": 379004657.97, "aux_state_bytes": 128, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "stream_full_scan", "items": 10000000, "workers": 2, "warmup": 3, "samples": 15, "median_ns": 14321600.00, "iqr_ns": 6421200.00, "mad_ns": 1072300.00, "stddev_ns": 4235465.04, "p95_ns": 25830200, "p99_ns": 25830200, "min_ns": 13249300, "max_ns": 25830200, "setup_median_ns": 0.00, "decode_median_ns": 200.00, "compute_median_ns": 14076400.00, "sync_median_ns": 244700.00, "speedup_vs_p1": 1.8423, "efficiency": 0.9212, "throughput_items_per_sec": 698246006.03, "aux_state_bytes": 192, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "stream_full_scan", "items": 10000000, "workers": 4, "warmup": 3, "samples": 15, "median_ns": 9923700.00, "iqr_ns": 2929400.00, "mad_ns": 1841100.00, "stddev_ns": 2385474.43, "p95_ns": 16039900, "p99_ns": 16039900, "min_ns": 6784400, "max_ns": 16039900, "setup_median_ns": 0.00, "decode_median_ns": 200.00, "compute_median_ns": 9573000.00, "sync_median_ns": 305800.00, "speedup_vs_p1": 2.6588, "efficiency": 0.6647, "throughput_items_per_sec": 1007688664.51, "aux_state_bytes": 320, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "stream_full_scan", "items": 10000000, "workers": 8, "warmup": 3, "samples": 15, "median_ns": 6828700.00, "iqr_ns": 640200.00, "mad_ns": 226300.00, "stddev_ns": 1139183.78, "p95_ns": 11068900, "p99_ns": 11068900, "min_ns": 6221500, "max_ns": 11068900, "setup_median_ns": 0.00, "decode_median_ns": 300.00, "compute_median_ns": 6297900.00, "sync_median_ns": 388700.00, "speedup_vs_p1": 3.8638, "efficiency": 0.4830, "throughput_items_per_sec": 1464407573.92, "aux_state_bytes": 576, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "kahn_dag_parallel", "items": 1024, "workers": 1, "warmup": 3, "samples": 15, "median_ns": 91700.00, "iqr_ns": 36900.00, "mad_ns": 7800.00, "stddev_ns": 18065.97, "p95_ns": 132300, "p99_ns": 132300, "min_ns": 83200, "max_ns": 132300, "setup_median_ns": 700.00, "decode_median_ns": 28900.00, "compute_median_ns": 61400.00, "sync_median_ns": 2000.00, "speedup_vs_p1": 1.0000, "efficiency": 1.0000, "throughput_items_per_sec": 11166848.42, "aux_state_bytes": 48192, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "kahn_dag_parallel", "items": 1024, "workers": 2, "warmup": 3, "samples": 15, "median_ns": 209300.00, "iqr_ns": 51400.00, "mad_ns": 21300.00, "stddev_ns": 28870.32, "p95_ns": 271200, "p99_ns": 271200, "min_ns": 179000, "max_ns": 271200, "setup_median_ns": 600.00, "decode_median_ns": 23600.00, "compute_median_ns": 48700.00, "sync_median_ns": 130500.00, "speedup_vs_p1": 0.4381, "efficiency": 0.2191, "throughput_items_per_sec": 4892498.81, "aux_state_bytes": 48256, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "kahn_dag_parallel", "items": 1024, "workers": 4, "warmup": 3, "samples": 15, "median_ns": 366500.00, "iqr_ns": 189500.00, "mad_ns": 23600.00, "stddev_ns": 93538.67, "p95_ns": 560000, "p99_ns": 560000, "min_ns": 294700, "max_ns": 560000, "setup_median_ns": 500.00, "decode_median_ns": 23800.00, "compute_median_ns": 35000.00, "sync_median_ns": 308500.00, "speedup_vs_p1": 0.2502, "efficiency": 0.0626, "throughput_items_per_sec": 2793997.27, "aux_state_bytes": 48384, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "kahn_dag_parallel", "items": 1024, "workers": 8, "warmup": 3, "samples": 15, "median_ns": 1056200.00, "iqr_ns": 170900.00, "mad_ns": 75300.00, "stddev_ns": 145783.14, "p95_ns": 1416200, "p99_ns": 1416200, "min_ns": 919900, "max_ns": 1416200, "setup_median_ns": 500.00, "decode_median_ns": 22400.00, "compute_median_ns": 32200.00, "sync_median_ns": 990500.00, "speedup_vs_p1": 0.0868, "efficiency": 0.0109, "throughput_items_per_sec": 969513.35, "aux_state_bytes": 48640, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "opt_assoc_reduce", "items": 200000, "workers": 1, "warmup": 3, "samples": 15, "median_ns": 110100.00, "iqr_ns": 11600.00, "mad_ns": 2200.00, "stddev_ns": 22507.33, "p95_ns": 186400, "p99_ns": 186400, "min_ns": 106900, "max_ns": 186400, "setup_median_ns": 0.00, "decode_median_ns": 100.00, "compute_median_ns": 109900.00, "sync_median_ns": 0.00, "speedup_vs_p1": 1.0000, "efficiency": 1.0000, "throughput_items_per_sec": 1816530426.88, "aux_state_bytes": 128, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "opt_assoc_reduce", "items": 200000, "workers": 2, "warmup": 3, "samples": 15, "median_ns": 177600.00, "iqr_ns": 8900.00, "mad_ns": 5200.00, "stddev_ns": 24067.98, "p95_ns": 261000, "p99_ns": 261000, "min_ns": 146000, "max_ns": 261000, "setup_median_ns": 0.00, "decode_median_ns": 100.00, "compute_median_ns": 53300.00, "sync_median_ns": 122700.00, "speedup_vs_p1": 0.6199, "efficiency": 0.3100, "throughput_items_per_sec": 1126126126.13, "aux_state_bytes": 192, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "opt_assoc_reduce", "items": 200000, "workers": 4, "warmup": 3, "samples": 15, "median_ns": 224300.00, "iqr_ns": 43900.00, "mad_ns": 7700.00, "stddev_ns": 65569.51, "p95_ns": 428100, "p99_ns": 428100, "min_ns": 207000, "max_ns": 428100, "setup_median_ns": 0.00, "decode_median_ns": 100.00, "compute_median_ns": 27900.00, "sync_median_ns": 194300.00, "speedup_vs_p1": 0.4909, "efficiency": 0.1227, "throughput_items_per_sec": 891662951.40, "aux_state_bytes": 320, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "opt_assoc_reduce", "items": 200000, "workers": 8, "warmup": 3, "samples": 15, "median_ns": 383700.00, "iqr_ns": 61700.00, "mad_ns": 23200.00, "stddev_ns": 59419.98, "p95_ns": 536500, "p99_ns": 536500, "min_ns": 346400, "max_ns": 536500, "setup_median_ns": 0.00, "decode_median_ns": 200.00, "compute_median_ns": 14500.00, "sync_median_ns": 368800.00, "speedup_vs_p1": 0.2869, "efficiency": 0.0359, "throughput_items_per_sec": 521240552.51, "aux_state_bytes": 576, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "dist_partition_merge", "items": 10000000, "workers": 1, "warmup": 3, "samples": 15, "median_ns": 24583000.00, "iqr_ns": 1371300.00, "mad_ns": 585600.00, "stddev_ns": 731902.02, "p95_ns": 25293700, "p99_ns": 25293700, "min_ns": 23217800, "max_ns": 25293700, "setup_median_ns": 0.00, "decode_median_ns": 400.00, "compute_median_ns": 24581300.00, "sync_median_ns": 1000.00, "speedup_vs_p1": 1.0000, "efficiency": 1.0000, "throughput_items_per_sec": 406785176.75, "aux_state_bytes": 192, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "dist_partition_merge", "items": 10000000, "workers": 2, "warmup": 3, "samples": 15, "median_ns": 13397100.00, "iqr_ns": 10517000.00, "mad_ns": 968100.00, "stddev_ns": 4792792.19, "p95_ns": 23726000, "p99_ns": 23726000, "min_ns": 12316400, "max_ns": 23726000, "setup_median_ns": 0.00, "decode_median_ns": 100.00, "compute_median_ns": 13130100.00, "sync_median_ns": 230300.00, "speedup_vs_p1": 1.8349, "efficiency": 0.9175, "throughput_items_per_sec": 746430197.58, "aux_state_bytes": 320, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "dist_partition_merge", "items": 10000000, "workers": 4, "warmup": 3, "samples": 15, "median_ns": 12219900.00, "iqr_ns": 875700.00, "mad_ns": 396000.00, "stddev_ns": 2099295.63, "p95_ns": 13290200, "p99_ns": 13290200, "min_ns": 6514500, "max_ns": 13290200, "setup_median_ns": 0.00, "decode_median_ns": 200.00, "compute_median_ns": 11936800.00, "sync_median_ns": 336500.00, "speedup_vs_p1": 2.0117, "efficiency": 0.5029, "throughput_items_per_sec": 818337302.27, "aux_state_bytes": 576, "peak_rss_kib": null, "parity_verified": true},
+    {"workload": "dist_partition_merge", "items": 10000000, "workers": 8, "warmup": 3, "samples": 15, "median_ns": 6376700.00, "iqr_ns": 371000.00, "mad_ns": 111300.00, "stddev_ns": 279667.08, "p95_ns": 6862500, "p99_ns": 6862500, "min_ns": 5810400, "max_ns": 6862500, "setup_median_ns": 0.00, "decode_median_ns": 400.00, "compute_median_ns": 6004700.00, "sync_median_ns": 415600.00, "speedup_vs_p1": 3.8551, "efficiency": 0.4819, "throughput_items_per_sec": 1568209261.84, "aux_state_bytes": 1088, "peak_rss_kib": null, "parity_verified": true}
+  ],
+  "caveats": [
+    "Host Rust std::thread execution and OS scheduling/affinity/NUMA/syscalls are in the TCB and are not machine-code proved.",
+    "Auxiliary state bytes report O(P) algorithm working state only, not total OS process RSS, thread stacks, or virtual reservations.",
+    "Shared or desktop host timings vary with background load, SMT, and frequency scaling; final promotion requires pinned Linux x86-64 hardware.",
+    "Measured on host OS 'windows' (non-Linux): /proc RSS, CPU governor, affinity pin, and perf PMU counters are unavailable in portable zero-unsafe stdlib."
+  ]
+}

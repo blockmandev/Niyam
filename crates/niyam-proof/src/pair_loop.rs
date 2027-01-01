@@ -1,6 +1,6 @@
 //! M8.2 two-state simultaneous updates with conservation as a relational
 //! invariant. Rust proposes branch witnesses, Lean checks the exact plan.
-use super::{check_text, env, err};
+use super::{check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/PairLoop.lean");
@@ -237,11 +237,11 @@ fn preservation(s: PairStep, total: u64) -> Result<String, Diagnostic> {
         }
     }
 }
-fn prepare(source: &str) -> Result<CheckedPairLoop, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(scope());
-    };
+/// Validate the restricted `main(n: U64)` signature and iteration limit
+/// precondition for `prepare`.
+///
+/// Topic: pair-loop certificate generation
+fn parse_pair_header(f: &niyam_syntax::Function) -> Result<(&str, u64), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(scope());
     };
@@ -267,16 +267,18 @@ fn prepare(source: &str) -> Result<CheckedPairLoop, Diagnostic> {
     if count_limit > MAX_ITERATIONS {
         return Err(err("E_PAIR_LOOP_LIMIT", "iteration limit exceeds 10000000"));
     }
-    let ExprKind::Call(name, args) = &f.body.result.kind else {
-        return Err(scope());
-    };
-    let [n, a, b, inv, body, projection] = args.as_slice() else {
-        return Err(scope());
-    };
-    if name != "repeat_pair" || !named(n, param) {
-        return Err(scope());
-    }
-    let seed = (num(a)?, num(b)?);
+    Ok((param.as_str(), count_limit))
+}
+
+/// Validate the `left + right == total` conservation invariant against the
+/// initial seed and the declared `result <= bound` postcondition; called by `prepare`.
+///
+/// Topic: pair-loop certificate generation
+fn parse_conservation(
+    inv: &Expr,
+    ensures: Option<&Expr>,
+    seed: (u64, u64),
+) -> Result<(u64, u64), Diagnostic> {
     let ExprKind::Binary(Op::Eq, ab, total) = &inv.kind else {
         return Err(scope());
     };
@@ -293,7 +295,7 @@ fn prepare(source: &str) -> Result<CheckedPairLoop, Diagnostic> {
     let Some(Expr {
         kind: ExprKind::Binary(Op::Le, r, bound),
         ..
-    }) = &f.ensures
+    }) = ensures
     else {
         return Err(scope());
     };
@@ -304,13 +306,37 @@ fn prepare(source: &str) -> Result<CheckedPairLoop, Diagnostic> {
     if post_bound < total {
         return Err(invariant("result bound not implied by conservation"));
     }
+    Ok((total, post_bound))
+}
+
+/// Validate a pair-conservation loop program and assemble its canonical LF
+/// Lean preservation and bounded-execution proof text.
+///
+/// Topic: pair-loop certificate generation
+fn prepare(source: &str) -> Result<CheckedPairLoop, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let (param, count_limit) = parse_pair_header(f)?;
+    let ExprKind::Call(name, args) = &f.body.result.kind else {
+        return Err(scope());
+    };
+    let [n, a, b, inv, body, projection] = args.as_slice() else {
+        return Err(scope());
+    };
+    if name != "repeat_pair" || !named(n, param) {
+        return Err(scope());
+    }
+    let seed = (num(a)?, num(b)?);
+    let (total, post_bound) = parse_conservation(inv, f.ensures.as_ref(), seed)?;
     let projection = side(projection)?;
     let step = step(body)?;
     let proof = preservation(step, total)?;
     let body = step.lean();
     let proj = projection.lean();
     let (a, b) = seed;
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamPairLoop
@@ -327,7 +353,7 @@ theorem program_ok (n : Nat) (hn : n ≤ {count_limit}) :
 #print axioms program_ok
 end NiyamGenerated
 "#
-    );
+    ));
     Ok(CheckedPairLoop {
         source: source.to_owned(),
         text,

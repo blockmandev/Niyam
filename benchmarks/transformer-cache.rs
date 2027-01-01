@@ -1,6 +1,8 @@
 // AI10 bounded KV storage. Both formats have fixed capacity; quantization
 // is explicitly lossy and checked against the float path in experiments.
 #![forbid(unsafe_code)]
+// Fixed-capacity per-layer key/value cache supporting baseline `f32` and lossy `i8` storage.
+// Topic: ternary model inference
 pub(super) enum Cache {
     Float {
         d: usize,
@@ -15,6 +17,8 @@ pub(super) enum Cache {
         vs: Vec<f32>,
     },
 }
+// Symmetrically quantizes a float vector into `[-127, 127]` signed bytes and returns its scale.
+// Topic: ternary model inference
 fn quant(x: &[f32], out: &mut [i8]) -> f32 {
     let peak = x.iter().map(|v| v.abs()).fold(0., f32::max);
     let s = if peak == 0. {
@@ -28,6 +32,8 @@ fn quant(x: &[f32], out: &mut [i8]) -> f32 {
     s
 }
 impl Cache {
+    // Allocates fixed-capacity KV buffers for `ctx` positions of width `d`.
+    // Topic: ternary model inference
     pub(super) fn new(d: usize, ctx: usize, i8_cache: bool) -> Self {
         if i8_cache {
             Self::I8 {
@@ -45,6 +51,24 @@ impl Cache {
             }
         }
     }
+    // Resets cached K/V slots in place without reallocating so repeated warm benchmarks reuse buffers.
+    // Topic: ternary model inference
+    pub(super) fn reset(&mut self) {
+        match self {
+            Self::Float { k, v, .. } => {
+                k.fill(0.);
+                v.fill(0.);
+            }
+            Self::I8 { k, v, ks, vs, .. } => {
+                k.fill(0);
+                v.fill(0);
+                ks.fill(1.);
+                vs.fill(1.);
+            }
+        }
+    }
+    // Validates finiteness and bounds before writing key/value vectors at position `p`.
+    // Topic: ternary model inference
     pub(super) fn write(
         &mut self,
         p: usize,
@@ -72,6 +96,8 @@ impl Cache {
         }
         Ok(())
     }
+    // Computes the head-sliced dot product between query `q` and cached key at position `t`.
+    // Topic: ternary model inference
     pub(super) fn dot(&self, t: usize, start: usize, q: &[f32]) -> f32 {
         match self {
             Self::Float { d, k, .. } => q
@@ -86,6 +112,8 @@ impl Cache {
                 .sum(),
         }
     }
+    // Accumulates the normalized attention-weighted sum for value coordinate `i`.
+    // Topic: ternary model inference
     pub(super) fn value_sum(&self, i: usize, scores: &[f32], z: f32) -> f32 {
         match self {
             Self::Float { d, v, .. } => scores
@@ -100,6 +128,8 @@ impl Cache {
                 .sum(),
         }
     }
+    // Reports exact allocated byte capacity of the KV payload and scale metadata.
+    // Topic: ternary model inference
     pub(super) fn bytes(&self) -> usize {
         match self {
             Self::Float { k, v, .. } => (k.capacity() + v.capacity()) * 4,
@@ -108,6 +138,8 @@ impl Cache {
             }
         }
     }
+    // Extracts the first `n` cached float K/V elements for causal-prefix invariance tests.
+    // Topic: tests
     #[cfg(test)]
     pub(super) fn float_prefix(&self, n: usize) -> (Vec<f32>, Vec<f32>) {
         match self {
@@ -119,6 +151,8 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Verifies I8 vs f32 payload bytes, bounded quantization error, reset reuse, and bounds rejection.
+    // Topic: tests
     #[test]
     fn quantization_and_capacity() {
         let mut a = Cache::new(64, 8, true);
@@ -136,5 +170,10 @@ mod tests {
         assert!(a.write(8, &x, &x).is_err());
         assert!(a.write(0, &x[..63], &x).is_err());
         assert!(a.write(1, &[f32::NAN; 64], &x).is_err());
+        a.reset();
+        b.reset();
+        assert_eq!(a.bytes(), 1088);
+        assert_eq!(b.bytes(), 4096);
+        assert_eq!(b.dot(0, 0, &q), 0.);
     }
 }

@@ -6,7 +6,7 @@ Rust implementation, Linux x86-64 first, Cargo workspace, independent formal mod
 
 ## Implementation status
 
-The current syntax/core/eval/proof/cli slice adds axiom-free interval proof generation for numeric helper functions with U64 parameters. Lean verifies every helper over all inputs satisfying its precondition and separately verifies a closed main, including reached call guards. Each helper theorem is included in the final conjunctive program_ok certificate. Calls in main lower to argument bindings and a checked guard; helper-to-helper calls are not yet supported. The Rust interpreter proposes only a concrete main result, never the universal proof. Source lowering, tool selection, OS and constant-result Rust emitter remain trusted. See UNIVERSAL_PROOFS.md. Canonical typed IR, formal lowering correspondence and general modular calls remain pending.
+The M1 v0.1 syntax/core/eval/proof/cli slice implements canonical topologically ordered typed IR (`niyam-core::ir`, version `niyam-ir-v1`, model `core-model-v1`) with independent structural/type validation (`validate_ir`), deterministic LF `.nyir` artifact encoding/parsing, and dependency-free safe-Rust FIPS 180-4 SHA-256 (`niyam-core::sha256`). `niyam-eval` provides checked AST evaluation, canonical typed IR evaluation, and exact mathematical `BigNat` contract evaluation (`evaluate_ir_checked`) with verified AST-vs-IR parity. `niyam-proof` embeds the exact canonical `IrProgram` into every generated Lean certificate, proving `irCheckProgram irProgram = true` and `irLowerProgram irProgram = some [...]` alongside `proofs/Core.lean`'s axiom-free formal lowering correspondence theorem (`Niyam.ir_lower_program_correct`), type soundness (`Niyam.evalIn_type_sound`), environment weakening (`Niyam.evalIn_env_prefix`, `Niyam.specEval_env_prefix`), and modular contract composition (`Niyam.guard_modular`). Helper functions are verified universally in topological order (supporting `U64`/`Bool` parameters and returns, zero-argument helpers, `let`, path-sensitive `if`/`else`, checked `+`/`-`/`*`/`/`/`%`, short-circuit `&&`/`||`, relational bounds, unbounded contract natural literals, modular helper-to-helper calls, and library-mode checking via `niyam check`). Every helper theorem is conjoined in the axiom-free `NiyamGenerated.program_ok` certificate. Native v4 bundles (`niyam-bundle-v4`) record `program.nym`, `program.nyir`, `proof.lean`, `native.rs`, `program`, and their SHA-256 digests; `niyam verify` fails closed on version/model/hash mismatches, malformed IR, proof tampering, or rebuilt-binary mismatch. The lexer/parser, AST-to-IR lowering, tool selection, OS, and constant-result Rust emitter/linker remain trusted; general native machine-code verification remains a later track. See UNIVERSAL_PROOFS.md.
 
 The separate experimental M2.1 memory-check command lowers closed .nymem resource traces via niyam-ownership and checks the embedded Lean memory model through niyam-proof. It cannot generate native code or change the M1 strict pipeline. See MEMORY_PROTOTYPE.md.
 
@@ -35,6 +35,27 @@ and checks its expansion against the M7.6 rewrite. It then emits compact
 immediates and branches with a minimal native argv/U64/decimal I/O
 implementation. Actual instruction/register/spill semantics and native
 admission/ABI remain trusted. See INPUT_COMPACT.md.
+
+For `m2` (`r7` and `r9`, audited 30 December 2026), `crates/niyam-proof/src/elf64.rs`
+adds the shared safe-Rust ELF64 structural validator (`validate_direct_elf64`:
+magic, class, endianness, `ET_DYN`/`EM_X86_64`, entry point inside an executable
+non-writable `PT_LOAD`, declared file/memory extents, non-executable
+`PT_GNU_STACK`, and per-profile byte budgets), paired with axiom-free Lean `4.19.0`
+both-branch lowering correspondence theorems in `proofs/Native.lean`
+(`matchLower_corresponds`, `lower_branch_both_paths`, `check_lowered_program`,
+`div_agrees`, `rem_agrees`, `cmp_agrees`, `Steps.trans`) and
+`proofs/InputCompact.lean` (`failCC_agrees`, `CompactSteps.trans`,
+`compact_plan_corresponds`, `compact_guard_both_paths`,
+`compact_guards_both_paths`, `compact_program_corresponds`). Track `r9`
+certificates span `proofs/ExecutionGraph.lean` (pinned `propext`-only subset),
+`proofs/CompilerDag.lean`, `proofs/NativeStream.lean`, and
+`proofs/OptimizationLaws.lean` (all axiom-free), paired with the modular
+zero-unsafe standalone P1 harness in `benchmarks/r9-scalability-p1.rs` and
+`benchmarks/r9_scalability_p1/`. The Linux kernel ELF loader, syscall ABI, CPU
+ISA beyond modeled subsets, `argv`/`envp`, unmodeled wrapper setup/exit
+sequences, unproved Rust source lowering, host Rust `std::thread` scheduling,
+real-socket E6 network faults, and unlowered E4/E5 transforms remain explicitly
+in the TCB. See `docs/VERIFICATION.md` and `docs/SECURITY.md`.
 
 ## Pipeline
 
@@ -81,7 +102,7 @@ Do not create empty crates solely to match this table. Keep dependencies one-dir
 
 ## CLI design
 
-niyam check <file> checks syntax, types and proof obligations; niyam build <file> emits an executable only after required proofs pass; niyam run <file> executes a verified build; niyam verify <bundle> rechecks available certificates and artifact hashes. Define exit 0 success, nonzero failure with machine-readable diagnostic code and source span when available. Failed verification must not leave a stale artifact that appears current. Build output stays in a temporary staging location before atomic publication.
+`niyam check <file>` checks syntax, types, canonical typed IR, lowering correspondence, and modular proof obligations (supporting both executable programs with zero-argument `main` and library modules without `main`); `niyam eval <file>` runs exploratory contract-free reference evaluation with live AST-vs-IR parity (emitting an `UNVERIFIED` notice); `niyam build <file>` emits a `niyam-bundle-v4` executable bundle only after required axiom-free proofs pass; `niyam run <file>` executes a freshly verified build; `niyam verify <bundle>` validates manifest version/model/SHA-256 hashes, independently validates `program.nyir`, replays the Lean certificate, and compares exact independently rebuilt executable bytes. Exit 0 indicates success; nonzero failure reports a machine-readable diagnostic code and source span when available. Failed verification never leaves a stale published artifact; build output stays in a private staging directory before atomic publication.
 
 ## Caching and optimization
 

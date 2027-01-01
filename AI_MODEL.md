@@ -66,14 +66,66 @@ No proof of allocator behavior or runtime ISA correspondence.
 
 ## Verification
 
-Ten abstract Lean theorems establish cache payload reduction and
-bound (including at least 3× reduction when d≥12), byte token bounds,
-distinct special tokens, generation context bound, sections inside
-their declared length, exact EOF accounting, layer position
-alignment after a successful step and poison rejection.
-Six axiom-free; four use standard propext/Quot.sound only. These
-do not prove Rust parser implementation, numerical error of f32/i8,
-or model quality.
+Ten abstract Lean `4.19.0` theorems in `proofs/TernaryModel.lean`
+(`namespace TernaryModel`) establish cache payload reduction and bound
+(including at least 3× reduction when `d >= 12`), byte token bounds, distinct
+special tokens, generation context bound, sections inside their declared
+length, exact EOF accounting, layer position alignment after a successful step,
+and poison rejection:
+
+- **Axiom-free (6):** `TernaryModel.quantized_payload_bound`,
+  `TernaryModel.byte_id_valid`, `TernaryModel.special_distinct`,
+  `TernaryModel.section_bound`, `TernaryModel.no_trailing`,
+  `TernaryModel.poisoned_rejected`.
+- **`[propext, Quot.sound]` only (4):** `TernaryModel.quantized_smaller`,
+  `TernaryModel.quantized_threefold`, `TernaryModel.generation_bound`,
+  `TernaryModel.advance_aligned`.
+
+The full nine-file `r10` ternary proof and axiom inventory (78 theorems:
+27 axiom-free, 51 standard-axiom `propext`/`Quot.sound`/`Classical.choice`,
+zero `sorryAx`, `Lean.ofReduceBool`, or custom axioms) is recorded in
+[docs/ROADMAP.md](docs/ROADMAP.md#lean-4190-theorem-and-axiom-inventory-all-9-ternary-proof-files).
+
+### Execution-layer split, `r10` role, and non-claims
+
+`AI_MODEL.md` defines the synthetic multi-layer checkpoint baseline for the
+internally selected `r10` **experimental synthetic ternary inference**
+workload, paired with the `AI_KERNEL.md` AI1 packed kernel baseline and the
+indexed `benchmarks/ternary-session.rs` persistent `stream-<mode>` / per-token
+`stream-fixed-<mode>` modes dispatched through `benchmarks/ternary-sparse.rs`
+`main` (rows/cols `1..=8192`, tokens `1..=128`, workers `1..=8` or `auto`,
+optional weight byte `cap`).
+
+- **Rust host wrapper (not compiler-generated Niyam):**
+  `benchmarks/ternary-transformer.rs` and `benchmarks/ternary-model.py` are
+  standalone Rust/Python research harnesses outside the Cargo workspace. Do
+  not report their latency or throughput as compiler-generated Niyam speed.
+- **Non-claims:** Experimental synthetic ternary inference only — not
+  production trained-model serving, not GGUF/safetensors compatibility, not
+  BitNet/llama.cpp parity, not full machine-code verification, and no
+  natural-language quality or real-model accuracy claims.
+
+### Trusted computing base and negative fail-closed rejections
+
+The following remain explicitly in the **TCB**:
+- Host Rust wrappers and standalone SIMD/AVX2/VNNI/VBMI intrinsics
+  (`benchmarks/pack5-simd.rs`, `benchmarks/ternary-parallel.rs`,
+  `benchmarks/ternary-sparse.rs`).
+- x86/AVX2 ISA semantics, OS loader, allocator, and OS thread scheduling.
+- `f32` rounding and lossy INT8 KV quantization error (`f32` remains the
+  baseline).
+- Unauthenticated checkpoint provenance (structural validation checks format
+  integrity, not cryptographic publisher authenticity).
+- Lean `4.19.0` kernel, Rust parser/loader fidelity, `rustc`/linker, and
+  unproved floating-point attention/softmax code.
+
+**Negative fail-closed rejection requirements:** reject truncated checkpoint
+prefixes, malformed magic/header/shape/vocab, oversized metadata lengths,
+zero/non-finite/out-of-range gains, out-of-range 5-trit codes (`243..255`),
+nonzero partial final-trit padding, non-finite or out-of-range embeddings
+(`|v| > 1000`), trailing bytes, context exhaustion, layer-position skew
+(session-poison rejection), forged AI kernel bundle or proof hashes, and
+missing or unpinned `NIYAM_LEAN`.
 
 10/10 combined transformer/model/cache tests, 12/12 sparse/session
 and 3/3 pack5 tests pass. Cases include all truncated prefixes of the
@@ -82,6 +134,13 @@ trailing data, known readout oracle, context exhaustion, deterministic
 generation, poison on hypothetical layer skew and exact scalar/SIMD
 comparisons for both cache formats. Standard Rust 56/56 tests,
 formatting and Clippy passed locally.
+
+Per owner decision, `m1` (`M1`, `M2`, `M8`) and `m2` (`r7`, `r9`) remain marked
+done while managed Linux x86-64 native ELF execution (`r7` `M6`–`M7`) and
+pinned Linux P1 hardware telemetry (`>= 15` samples, `r9` `E1`–`E6`) remain
+tracked prerequisites before final `r10` gate closeout and `M3`–`M5`. See
+[docs/ROADMAP.md](docs/ROADMAP.md), [docs/VERIFICATION.md](docs/VERIFICATION.md),
+and [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Measured synthetic scoring (not trained-model token/s)
 

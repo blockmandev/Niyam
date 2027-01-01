@@ -1,6 +1,6 @@
 //! Restricted loop source profile. Every accepted AST has exactly one
 //! bounded conditional recurrence and an independently checked range contract.
-use super::{check_text, env, err};
+use super::{check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/InputLoop.lean");
@@ -52,11 +52,11 @@ fn named(x: &Expr, name: &str) -> bool {
 fn literal32(x: &Expr) -> Result<u32, Diagnostic> {
     u32::try_from(number(x)?).map_err(|_| err("E_LOOP_BOUND", "loop constants must fit U32"))
 }
-fn prepare(source: &str) -> Result<LoopPlan, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(invalid());
-    };
+/// Validate the restricted `main(n: U64)` signature and iteration limit
+/// precondition for `prepare`.
+///
+/// Topic: input-loop certificate generation
+fn parse_loop_header(f: &niyam_syntax::Function) -> Result<(&str, u64), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(invalid());
     };
@@ -77,6 +77,46 @@ fn prepare(source: &str) -> Result<LoopPlan, Diagnostic> {
     if limit > MAX_ITERATIONS {
         return Err(err("E_LOOP_LIMIT", "iteration limit exceeds 10000000"));
     }
+    Ok((param.as_str(), limit))
+}
+
+/// Validate the postcondition bound and recurrence invariant inequalities for
+/// a parsed `LoopPlan`; called by `prepare`.
+///
+/// Topic: input-loop certificate generation
+fn validate_loop_plan(plan: LoopPlan, ensures: Option<&Expr>) -> Result<(), Diagnostic> {
+    let Some(Expr {
+        kind: ExprKind::Binary(Op::Lt, result, end),
+        ..
+    }) = ensures
+    else {
+        return Err(invalid());
+    };
+    if !named(result, "result") || number(end)? != u64::from(plan.bound) {
+        return Err(invalid());
+    }
+    if plan.seed >= plan.bound
+        || u64::from(plan.pivot) + u64::from(plan.increment) > u64::from(plan.bound)
+        || plan.decrement > plan.pivot
+    {
+        return Err(err(
+            "E_LOOP_INVARIANT",
+            "require seed < bound, pivot + increment <= bound, decrement <= pivot",
+        ));
+    }
+    Ok(())
+}
+
+/// Parse and validate a bounded input-loop program into its `LoopPlan` for
+/// `check_loop`.
+///
+/// Topic: input-loop certificate generation
+fn prepare(source: &str) -> Result<LoopPlan, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(invalid());
+    };
+    let (param, limit) = parse_loop_header(f)?;
     let ExprKind::Call(name, args) = &f.body.result.kind else {
         return Err(invalid());
     };
@@ -94,28 +134,13 @@ fn prepare(source: &str) -> Result<LoopPlan, Diagnostic> {
         decrement: literal32(dec)?,
         bound: literal32(bound)?,
     };
-    let Some(Expr {
-        kind: ExprKind::Binary(Op::Lt, result, end),
-        ..
-    }) = &f.ensures
-    else {
-        return Err(invalid());
-    };
-    if !named(result, "result") || number(end)? != u64::from(plan.bound) {
-        return Err(invalid());
-    }
-    if plan.seed >= plan.bound
-        || u64::from(plan.pivot) + u64::from(plan.increment) > u64::from(plan.bound)
-        || plan.decrement > plan.pivot
-    {
-        return Err(err(
-            "E_LOOP_INVARIANT",
-            "require seed < bound, pivot + increment <= bound, decrement <= pivot",
-        ));
-    }
+    validate_loop_plan(plan, f.ensures.as_ref())?;
     Ok(plan)
 }
 
+/// Build the canonical LF Lean proof text for a bounded recurrence plan.
+///
+/// Topic: input-loop certificate generation
 fn certificate(p: LoopPlan) -> String {
     let LoopPlan {
         limit,
@@ -125,7 +150,7 @@ fn certificate(p: LoopPlan) -> String {
         decrement,
         bound,
     } = p;
-    format!(
+    normalize_lf(&format!(
         "{MODEL}\nnamespace NiyamGenerated\nopen NiyamInputLoop\n\
         theorem program_ok (n : Nat) (hn : n ≤ {limit}) :\n  \
           selected {pivot} {increment} {decrement} n {seed} =\n    \
@@ -135,7 +160,7 @@ fn certificate(p: LoopPlan) -> String {
             (of_decide_eq_true rfl) (of_decide_eq_true rfl)\n    \
             (of_decide_eq_true rfl) (of_decide_eq_true rfl)\n  \
           exact ⟨h.1, h.2, hn⟩\n#print axioms program_ok\nend NiyamGenerated\n"
-    )
+    ))
 }
 
 pub fn check_loop(source: &str) -> Result<CheckedLoop, Diagnostic> {

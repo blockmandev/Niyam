@@ -635,3 +635,99 @@ cargo build --release --locked -p niyam-cli
 NIYAM_LEAN=/path/to/lean python3 benchmarks/ternary-matvec.py target/release/niyam
 ```
 Raw measurements: benchmarks/ternary-matvec-linux-x86_64.tsv.
+
+## r9 (E1–E6) — portable P1 scalability benchmark and parity harness
+
+Standalone zero-unsafe (`#![forbid(unsafe_code)]`, zero external crate
+dependencies) P1 harness at [benchmarks/r9-scalability-p1.rs](benchmarks/r9-scalability-p1.rs)
+(with cohesive submodules under `benchmarks/r9_scalability_p1/`).
+It enforces the P1 protocol strictly:
+
+1. **Oracle-first parity and negative rejection gate (before any timing):**
+   Verifies exact output parity and ordered arithmetic fault parity against
+   sequential reference oracles across all configured worker counts `P` (and
+   both forward and reversed within-level DAG schedules), plus fail-closed
+   rejection of cyclic Kahn graphs, forged ranks, missing fault-chain edges,
+   quota exhaustion, unsafe `0 * (1 / 0)` fault-masking rewrites, forged
+   SHA-256 partition digests, and conflicting duplicate partition receipts.
+2. **Separated phase timing & repeated interleaved sampling:**
+   Runs warmup (`3` rounds) followed by `>= 15` interleaved measured rounds per
+   `(workload, P)` cell (`--samples < 15` rejected unless `--allow-short-samples`
+   is explicitly passed for non-P1 smoke tests). Records separated `setup_ns`,
+   `decode_ns`, `compute_ns`, `sync_ns`, and `end_to_end_ns`, unbiased sample
+   standard deviation (`n - 1` denominator), median, IQR, MAD, p95, p99,
+   min/max, speedup vs. `P = 1`, efficiency, throughput, `O(P)` auxiliary
+   algorithm state bytes, and RSS where supported.
+3. **Graceful cross-platform metadata without external tools:**
+   Resolves Git commit directly from `.git`, CPU/ISA flags via `/proc/cpuinfo`
+   or x86 feature detection, and Linux `/proc/self/status` `VmHWM`/`VmRSS`,
+   affinity, and governor when present; records `"unavailable"` cleanly with
+   explicit caveats on non-Linux or restricted hosts without fabricating metrics.
+
+### Target promotion thresholds (E4–E6, dedicated pinned Linux x86-64)
+
+| Track | Hard correctness gate | Target performance / resource gate (pinned Linux x86-64) |
+| --- | --- | --- |
+| E4 parallel stream & Kahn DAG | `100%` exact output and ordered fault parity across `P in [1..=64]` and within-level permutations before timing | Full scan `N >= 10^8`: `>= 0.70 * P` speedup (`P <= 4`), `>= 0.50 * P` (`P = 8`), `sync <= 15%`, `p95/p50 <= 1.50`, `<= 5%` RSS drift across `10x` `N`; sequential fallback below granularity break-even |
+| E5 active optimization & reduction | `100%` exact value + fault-order equivalence; `<= 4,096` e-graph nodes, `<= 256` steps; axiom-free replay | `>= 10%` measured compute or static code-byte reduction with `<= 5%` RSS increase; parallel reduction only when `sync <= 15%` |
+| E6 distributed partition-merge | Arrival-permutation invariance, idempotent duplicate replay (`R <= 3`), SHA-256 receipt check, `K <= 64`, `<= 1 MiB`/chunk | Framing + receipt verification + merge sync `<= 20%` of end-to-end latency for `>= 1 MiB` payloads; `0` silent truncations |
+
+### Observed Windows x86-64 baseline run (2026-12-30, non-pinned desktop host)
+
+Host: Windows x86_64 (`Windows_NT`), `Intel64 Family 6 Model 167 Stepping 1`
+(12 logical cores, `sse2 sse4.2 avx avx2 avx512f`), `rustc 1.101.0`, commit
+`9263e364408f798928c51c31734a5e2cd65c5986` (with persistent bounded-channel
+Kahn DAG worker pool and modular `benchmarks/r9_scalability_p1/` split).
+Pre-timing parity gate passed (`stream=22`, `dag=36`, `opt=8`, `dist=8`,
+`negative_rejected=9`). Warmup: `3`; measured samples per cell: `15` (240
+checked timed executions total, `100%` parity verified).
+
+| Workload | Items | Workers `P` | Median (ms) | p95 (ms) | Compute med (ms) | Sync med (ms) | Speedup vs `P=1` | Efficiency | Aux state (B) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `stream_full_scan` | 10,000,000 | 1 | 26.385 | 27.853 | 26.384 | 0.000 | 1.00x | 1.00 | 128 |
+| `stream_full_scan` | 10,000,000 | 2 | 14.322 | 25.830 | 14.076 | 0.245 | 1.84x | 0.92 | 192 |
+| `stream_full_scan` | 10,000,000 | 4 | 9.924 | 16.040 | 9.573 | 0.306 | 2.66x | 0.66 | 320 |
+| `stream_full_scan` | 10,000,000 | 8 | 6.829 | 11.069 | 6.298 | 0.389 | 3.86x | 0.48 | 576 |
+| `kahn_dag_parallel` | 1,024 | 1 | 0.092 | 0.132 | 0.061 | 0.002 | 1.00x | 1.00 | 48,192 |
+| `kahn_dag_parallel` | 1,024 | 2 | 0.209 | 0.271 | 0.049 | 0.131 | 0.44x | 0.22 | 48,256 |
+| `kahn_dag_parallel` | 1,024 | 4 | 0.367 | 0.560 | 0.035 | 0.309 | 0.25x | 0.06 | 48,384 |
+| `kahn_dag_parallel` | 1,024 | 8 | 1.056 | 1.416 | 0.032 | 0.991 | 0.09x | 0.01 | 48,640 |
+| `opt_assoc_reduce` | 200,000 | 1 | 0.110 | 0.186 | 0.110 | 0.000 | 1.00x | 1.00 | 128 |
+| `opt_assoc_reduce` | 200,000 | 2 | 0.178 | 0.261 | 0.053 | 0.123 | 0.62x | 0.31 | 192 |
+| `opt_assoc_reduce` | 200,000 | 4 | 0.224 | 0.428 | 0.028 | 0.194 | 0.49x | 0.12 | 320 |
+| `opt_assoc_reduce` | 200,000 | 8 | 0.384 | 0.537 | 0.015 | 0.369 | 0.29x | 0.04 | 576 |
+| `dist_partition_merge` | 10,000,000 | 1 | 24.583 | 25.294 | 24.581 | 0.001 | 1.00x | 1.00 | 192 |
+| `dist_partition_merge` | 10,000,000 | 2 | 13.397 | 23.726 | 13.130 | 0.230 | 1.83x | 0.92 | 320 |
+| `dist_partition_merge` | 10,000,000 | 4 | 12.220 | 13.290 | 11.937 | 0.337 | 2.01x | 0.50 | 576 |
+| `dist_partition_merge` | 10,000,000 | 8 | 6.377 | 6.862 | 6.005 | 0.416 | 3.86x | 0.48 | 1,088 |
+
+**P1 bottleneck conclusion & caveats:**
+- Coarse-grained full scans (`stream_full_scan` and `dist_partition_merge` at
+  10M items) scale cleanly to `3.86x` at `P = 8` with low sync overhead
+  (`5.7%–6.5%` median sync share, including SHA-256 receipt framing and
+  verification in `dist_partition_merge`).
+- Replacing per-level thread spawns in `kahn_dag_parallel` (32 levels, `61 µs`
+  sequential compute) with `P - 1` persistent bounded-channel (`sync_channel`)
+  workers cut end-to-end latency by `13.4x–25.4x` (from `5.32–14.12 ms` down to
+  `0.21–1.06 ms` across `P = 2..=8`). At `61 µs` total DAG compute and `110 µs`
+  short reduction compute (`opt_assoc_reduce`), one-time pool spawn/teardown
+  and level handoff still exceed sequential compute, empirically confirming
+  that E4.2/E5 sequential granularity fallback remains required below the
+  per-call work break-even threshold.
+- Host caveats: run on unpinned Windows x86-64 (no `/proc` RSS, no Linux CPU
+  governor or physical-core affinity pin, no `perf` PMU counters); final E4–E6
+  promotion thresholds remain pending pinned Linux x86-64 hardware validation.
+  Host Rust threads and OS scheduling remain in the TCB.
+
+Reproduce on Linux, Windows, or macOS (zero external crates, zero unsafe Rust):
+
+```sh
+rustc --edition 2021 -D warnings --test benchmarks/r9-scalability-p1.rs -o r9-p1-tests && ./r9-p1-tests
+rustc --edition 2021 -O -D warnings benchmarks/r9-scalability-p1.rs -o r9-p1
+./r9-p1 --out-dir benchmarks --prefix r9-scalability-p1 --workers 1,2,4,8 --warmup 3 --samples 15
+```
+
+Raw artifacts:
+[benchmarks/r9-scalability-p1-samples.tsv](benchmarks/r9-scalability-p1-samples.tsv) ·
+[benchmarks/r9-scalability-p1-summary.csv](benchmarks/r9-scalability-p1-summary.csv) ·
+[benchmarks/r9-scalability-p1-report.json](benchmarks/r9-scalability-p1-report.json).

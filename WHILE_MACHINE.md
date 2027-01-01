@@ -1,69 +1,81 @@
-# M8.4 — instruction-level loop-core correspondence (experimental)
+# M8.4 — instruction-level ranked backward-branch loop core (experimental)
 
-The opt-in `build-while-machine` and `verify-while-machine` commands
-reuse the M8.3 source profile and ELF encoder, preserving old command
-and bundle formats. The stronger certificate adds an independent Lean
-instruction decoder and finite step-by-step execution theorem.
-No runtime code or Cargo dependency is added.
+The opt-in `build-while-machine` and `verify-while-machine` commands reuse
+the M8.3 source profile and compact direct-ELF64 encoder while replacing
+abstract loop certification with an independent axiom-free Lean `4.19.0`
+instruction decoder and finite step-by-step termination/result theorem
+(`proofs/WhileMachine.lean`, 13 generic axiom-free theorems + IO1
+`proofs/NativeIO.lean`). Direct ELF64 emission, layout validation, and
+`verify-while-machine` replay run deterministically across Windows, macOS,
+and Linux hosts using canonical LF serialization (`niyam-while-machine-v2`).
+Executing the emitted ELF64 binary requires Linux x86-64. Unproved M8.9
+general calls are **not** assumed.
 
-## Exact supported instruction subset
+## Declared x86-64 instruction subset and ELF64 invariants
 
-The core has no memory operands or stack instructions. It uses RAX
-(state/result), R9 (outer count), R8 (inner countdown) and ZF/CF.
-The independent decoder parses the exact byte stream from the selected
-core boundary, calculates signed rel8 targets, obtains little-endian
-immediates, and records every instruction start and length. Generated
-`exact_machine_decode` equates this decoded map to the admitted plan.
-
-The executable partial word semantics models XOR, TEST, CMP, JB,
-JZ/JNZ, JMP, INC R9, SUB RAX, MOV R8D, DEC R8 and MOV RAX,R9.
-Its arithmetic rejects borrow or increment overflow; the composed
-proof establishes these rejected cases are not reached. It models
-the flags read by this subset (not every processor flag). Each
-branch consults the relevant flag and changes the instruction offset.
-A missing instruction ends the modeled core at its explicit boundary.
+- **ELF64 layout (`0..176`) and IO1 adapters (`176..253`, last 64 bytes):**
+  validated by `niyam_proof::validate_direct_elf64` (magic, `ELFCLASS64`,
+  `ELFDATA2LSB`, `ET_DYN`, `EM_X86_64`, `e_entry = 176`, single non-WX RX
+  `PT_LOAD`, non-executable RW `PT_GNU_STACK`, 317..=512 bytes) and
+  `proofs/NativeIO.lean` (`io.lean`).
+- **Modeled core registers and flags (34 or 45 bytes):** `pc`, `rax`
+  (remaining state/result), `r9` (outer iteration count), `r8` (inner
+  countdown), `rsp` (preserved invariant), `zf`, and `cf`. No memory operands
+  or stack instructions exist inside the loop core.
+- **Modeled loop-core instructions:** `xor r9d, r9d`, `test rax, rax`,
+  `cmp rax, imm32`, `jb rel8`, `jz rel8`, `jnz rel8`, `jmp rel8` (including
+  ranked backward loop branches), `inc r9`, `sub rax, imm32`, `mov r8d, imm32`,
+  `dec r8`, and `mov rax, r9`. Arithmetic rejects borrow or increment overflow.
+- **Out-of-subset rejection:** any opcode, register, flag, memory operand, or
+  branch target outside this subset fails decoding in `exact_machine_decode`
+  (`E_PROOF_REJECTED`).
 
 ## What is proved
 
-The generic proofs establish the guard/subtract-or-zero diamond,
-actual inner DEC/JNZ countdown, positive outer iteration, zero
-guard/return path and composition by induction with the mathematical
-fuel bound. The generated universal `machine_program_ok` theorem,
-for every admitted runtime input, establishes:
+The 13 axiom-free theorems in `proofs/WhileMachine.lean` prove the
+guard/subtract-or-zero diamond, inner `dec`/`jnz` countdown, positive outer
+iteration, zero guard/return path, and ranked fuel induction. Generated
+`machine_program_ok` establishes for every admitted runtime input:
 
 - The actual core bytes decode to the source-bound instruction map.
-- There exists a finite sequence of individual deterministic machine
-  model steps from entry to the designated core end.
-- The final RAX equals the outer iteration count of the checked
-  mathematical run, which has final abstract state zero.
-- The count is at most the runtime input; no modeled overflow or
-  borrow fault is taken.
-- RSP is preserved by every modeled step and at the final boundary.
-  No decoded core instruction performs memory accesses.
-- There is no further modeled core instruction at the exit PC.
+- A finite sequence of deterministic single-instruction steps reaches the
+  explicit core exit offset with no further modeled core instruction there.
+- Final `rax` equals the outer iteration count of the checked mathematical run
+  (whose final abstract state is `0`) and is at most the input; no modeled
+  borrow or overflow fault occurs.
+- `rsp` is preserved by every modeled core step; no memory access occurs in
+  the modeled core.
 
-The theorem applies to the stated hand-written x86 subset model,
-not a validated full processor specification. CPU conformance,
-ELF/core-region selection, source-to-model correspondence, initial
-register/input admission, actual OS loading, decimal output, and
-syscalls remain trusted. RSP preservation is not a whole-executable
-stack safety proof; the wrapper uses a stack and memory outside the
-modeled region. This is not a general machine-code or security proof.
-The entire ELF is additionally regenerated byte for byte.
+## Trusted computing base (TCB) boundary
+
+Explicitly **in the TCB**:
+
+- The Linux kernel ELF loader, virtual memory, and syscall ABI.
+- Process `argv`/`envp` delivery and unmodeled parser/printer block boundaries
+  in `NativeIO.lean` (see [NATIVE_IO.md](NATIVE_IO.md)).
+- CPU microarchitecture and x86-64 ISA conformance beyond the modeled subset,
+  and fidelity of the hand-written `WhileMachine.lean` step model to hardware.
+- Rust-side source-to-plan lowering, emission of the input-precondition guard
+  bytes between offset `253` and `core.start`, and the emitter-supplied core
+  slice boundaries.
+- Pinned Lean `4.19.0`, Rust toolchain, filesystem, and host OS.
+
+`rsp` preservation covers the modeled loop core only (the I/O wrapper uses
+the stack outside the core). No general machine-code verification, dynamic
+memory, or M8.9 general calls claim is made. The entire ELF is independently
+regenerated byte-for-byte on `verify-while-machine`.
 
 ## Reproduce
 
 ```sh
-export NIYAM_LEAN=/path/to/lean
+export NIYAM_LEAN=/path/to/pinned/lean
 cargo build --release --locked -p niyam-cli
 bundle=$(target/release/niyam build-while-machine examples/while_loop_nested.nym 512)
 target/release/niyam verify-while-machine "$bundle" 512
+# On Linux x86-64:
 "$bundle/program" 13
 # 2
 ```
 
-Run `NIYAM_LEAN=/path/to/lean bash benchmarks/while-machine-size.sh`
-to build both sources, replay the stronger proof and check outputs.
-The binaries are intentionally byte-identical to M8.3; proof artifacts
-are separate from the executable. A completely replaced valid bundle
-still requires an externally trusted digest or publisher signature.
+Run `NIYAM_LEAN=/path/to/lean bash benchmarks/while-machine-size.sh` to check
+both fixtures, proof replay, and byte budgets.

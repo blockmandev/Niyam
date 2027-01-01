@@ -1,5 +1,5 @@
 //! Restricted source-bound termination proof and independent loop-core decoder.
-use super::{AXIOM_REPORT, check_reports, check_text, env, err};
+use super::{AXIOM_REPORT, check_reports, check_text, env, err, normalize_lf};
 use niyam_syntax::{Diagnostic, Expr, ExprKind, Op, Type};
 
 const MODEL: &str = include_str!("../../../proofs/WhileLoop.lean");
@@ -27,8 +27,10 @@ impl CheckedWhile {
     pub fn batch(&self) -> u64 {
         self.batch
     }
-    /// Bind actual emitted loop-core bytes to the decoded checked plan.
-    /// The source/ELF boundary and native adapter remain trusted.
+    /// Bind actual emitted loop-core bytes to the decoded checked plan using
+    /// canonical LF text so certificates match across Windows and Unix.
+    ///
+    /// Topic: while-loop certificate generation
     fn core_text(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         if bytes.len() > 64 {
             return Err(scope());
@@ -41,7 +43,7 @@ impl CheckedWhile {
         let k = self.stride;
         let b = self.batch;
         let limit = self.limit;
-        let text = format!(
+        let text = normalize_lf(&format!(
             r#"{}
 namespace NiyamGenerated
 open NiyamWhileLoop
@@ -57,7 +59,7 @@ end NiyamGenerated
 "#,
             self.text,
             b - 1
-        );
+        ));
         Ok(text)
     }
     pub fn certify_core(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
@@ -75,14 +77,16 @@ end NiyamGenerated
         Ok(text)
     }
     /// Stronger M8.4 certificate: independent instruction decoding and
-    /// finite instruction-step correspondence. The existing M8.3 profile
-    /// retains its original certificate and manifest for compatibility.
+    /// finite instruction-step correspondence in canonical LF form. The
+    /// existing M8.3 profile retains its original certificate and manifest.
+    ///
+    /// Topic: while-loop certificate generation
     pub fn certify_machine(&self, bytes: &[u8]) -> Result<String, Diagnostic> {
         let core = self.core_text(bytes)?;
         let k = self.stride;
         let b = self.batch - 1;
         let limit = self.limit;
-        let text = format!(
+        let text = normalize_lf(&format!(
             r#"{core}
 {MACHINE}
 namespace NiyamGenerated
@@ -100,7 +104,7 @@ theorem machine_program_ok (n : Nat) (hn : n ≤ {limit}) (r : Reg) (ha : r.a=n)
 #print axioms machine_program_ok
 end NiyamGenerated
 "#
-        );
+        ));
         let lean = env::var_os("NIYAM_LEAN").unwrap_or_else(|| "lean".into());
         check_reports(
             &text,
@@ -166,11 +170,11 @@ fn transition(e: &Expr) -> Result<u64, Diagnostic> {
     }
     Ok(k)
 }
-fn prepare(source: &str) -> Result<CheckedWhile, Diagnostic> {
-    let p = niyam_syntax::parse(source)?;
-    let [f] = p.functions.as_slice() else {
-        return Err(scope());
-    };
+/// Validate the restricted `main(n: U64)` signature, reserved parameter names,
+/// and input/postcondition bounds for `prepare`.
+///
+/// Topic: while-loop certificate generation
+fn parse_while_header(f: &niyam_syntax::Function) -> Result<(&str, u64, u64), Diagnostic> {
     let [(param, _, Type::U64)] = f.params.as_slice() else {
         return Err(scope());
     };
@@ -189,6 +193,51 @@ fn prepare(source: &str) -> Result<CheckedWhile, Diagnostic> {
             "iteration result bound must cover the admitted input range",
         ));
     }
+    Ok((param.as_str(), limit, post))
+}
+
+/// Validate either a nested `while_countdown` body or a single-step transition
+/// and return `(batch, stride)`; called by `prepare`.
+///
+/// Topic: while-loop certificate generation
+fn parse_while_body(body: &Expr) -> Result<(u64, u64), Diagnostic> {
+    let ExprKind::Call(name, args) = &body.kind else {
+        return Ok((1, transition(body)?));
+    };
+    let [count, guard, measure, update, action] = args.as_slice() else {
+        return Err(scope());
+    };
+    let batch = num(count)?;
+    if name != "while_countdown"
+        || !(2..=1000).contains(&batch)
+        || binary(guard, Op::Gt, "inner")? != 0
+        || !named(measure, "inner")
+        || binary(update, Op::Sub, "inner")? != 1
+    {
+        return Err(err(
+            "E_WHILE_MEASURE",
+            "nested countdown requires positive literal 2..1000 and unit decrease",
+        ));
+    }
+    if !matches!(action.kind, ExprKind::If(..)) {
+        return Err(err(
+            "E_WHILE_MEASURE",
+            "nested action must saturate even after state reaches zero",
+        ));
+    }
+    Ok((batch, transition(action)?))
+}
+
+/// Parse and validate a restricted while-loop source program and assemble its
+/// canonical LF Lean termination proof text.
+///
+/// Topic: while-loop certificate generation
+fn prepare(source: &str) -> Result<CheckedWhile, Diagnostic> {
+    let p = niyam_syntax::parse(source)?;
+    let [f] = p.functions.as_slice() else {
+        return Err(scope());
+    };
+    let (param, limit, post) = parse_while_header(f)?;
     let ExprKind::Call(name, args) = &f.body.result.kind else {
         return Err(scope());
     };
@@ -203,39 +252,14 @@ fn prepare(source: &str) -> Result<CheckedWhile, Diagnostic> {
     {
         return Err(scope());
     }
-    let (batch, stride) = if let ExprKind::Call(name, args) = &body.kind {
-        let [count, guard, measure, update, action] = args.as_slice() else {
-            return Err(scope());
-        };
-        let batch = num(count)?;
-        if name != "while_countdown"
-            || !(2..=1000).contains(&batch)
-            || binary(guard, Op::Gt, "inner")? != 0
-            || !named(measure, "inner")
-            || binary(update, Op::Sub, "inner")? != 1
-        {
-            return Err(err(
-                "E_WHILE_MEASURE",
-                "nested countdown requires positive literal 2..1000 and unit decrease",
-            ));
-        }
-        if !matches!(action.kind, ExprKind::If(..)) {
-            return Err(err(
-                "E_WHILE_MEASURE",
-                "nested action must saturate even after state reaches zero",
-            ));
-        }
-        (batch, transition(action)?)
-    } else {
-        (1, transition(body)?)
-    };
+    let (batch, stride) = parse_while_body(body)?;
     if limit > MAX_WORK || limit.checked_mul(batch).is_none_or(|w| w > MAX_WORK) {
         return Err(err(
             "E_WHILE_LIMIT",
             "maximum conservative work exceeds 10000000 transitions",
         ));
     }
-    let text = format!(
+    let text = normalize_lf(&format!(
         r#"{MODEL}
 namespace NiyamGenerated
 open NiyamWhileLoop
@@ -248,7 +272,7 @@ theorem program_ok (n : Nat) (hn : n ≤ {limit}) :
 end NiyamGenerated
 "#,
         batch - 1
-    );
+    ));
     Ok(CheckedWhile {
         source: source.to_owned(),
         text,
@@ -268,20 +292,44 @@ mod tests {
     use super::*;
     const GOOD: &str = include_str!("../../../examples/while_loop.nym");
     const NESTED: &str = include_str!("../../../examples/while_loop_nested.nym");
+    /// Validate restricted while-loop admission and reject non-decreasing or
+    /// unsafe mutations identically for both LF and CRLF fixture inputs.
+    ///
+    /// Topic: tests
     #[test]
     fn rejects_non_decreasing_and_unsafe() {
-        assert!(prepare(GOOD).is_ok());
-        assert!(prepare(NESTED).is_ok());
+        let good_lf = normalize_lf(GOOD);
+        let good_crlf = good_lf.replace('\n', "\r\n");
+        let nested_lf = normalize_lf(NESTED);
+        let nested_crlf = nested_lf.replace('\n', "\r\n");
+        let checked_lf = prepare(&good_lf).unwrap();
+        let checked_crlf = prepare(&good_crlf).unwrap();
+        assert_eq!(checked_lf.text, checked_crlf.text);
+        assert!(!checked_lf.text.contains('\r'));
+        let checked_nested_lf = prepare(&nested_lf).unwrap();
+        let checked_nested_crlf = prepare(&nested_crlf).unwrap();
+        assert_eq!(checked_nested_lf.text, checked_nested_crlf.text);
+        assert!(!checked_nested_lf.text.contains('\r'));
+        let core = [
+            69, 49, 201, 72, 133, 192, 116, 23, 73, 255, 193, 72, 61, 3, 0, 0, 0, 114, 8, 72, 45,
+            3, 0, 0, 0, 235, 2, 49, 192, 235, 228, 76, 137, 200,
+        ];
+        let core_lf = checked_lf.core_text(&core).unwrap();
+        let core_crlf = checked_crlf.core_text(&core).unwrap();
+        assert_eq!(core_lf, core_crlf);
+        assert!(!core_lf.contains('\r'));
         for bad in [
-            GOOD.replace("state - 3", "state + 3"),
-            GOOD.replace("state < 3", "state < 0"),
-            GOOD.replace("state - 3", "state - 4"),
-            GOOD.replace("state > 0", "state > 1"),
-            GOOD.replace("state,\n", "n,\n"),
-            GOOD.replace("result <= 10000000", "result <= 9"),
-            NESTED.replace("inner - 1", "inner + 1"),
-            NESTED.replace("if state < 3 { 0 } else { state - 3 }", "state - 1"),
-            NESTED.replace("2500000", "10000000"),
+            good_lf.replace("state - 3", "state + 3"),
+            good_lf.replace("state < 3", "state < 0"),
+            good_lf.replace("state - 3", "state - 4"),
+            good_lf.replace("state > 0", "state > 1"),
+            good_lf.replace("state,\n", "n,\n"),
+            good_crlf.replace("state,\r\n", "n,\r\n"),
+            good_lf.replace("result <= 10000000", "result <= 9"),
+            nested_lf.replace("inner - 1", "inner + 1"),
+            nested_lf.replace("if state < 3 { 0 } else { state - 3 }", "state - 1"),
+            nested_lf.replace("2500000", "10000000"),
+            nested_crlf.replace("2500000", "10000000"),
         ] {
             assert!(prepare(&bad).is_err(), "{bad}");
         }

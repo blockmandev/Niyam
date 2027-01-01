@@ -10,15 +10,36 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Convenience boxed error result for direct-ELF tiny bundle helpers.
+///
+/// Topic: direct ELF bundle verification
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+/// Fixed ELF64 file header byte size.
+///
+/// Topic: direct ELF bundle verification
 const HEADER: u64 = 64;
+/// Fixed ELF64 program header entry byte size.
+///
+/// Topic: direct ELF bundle verification
 const PHDR: u64 = 56;
+/// Fixed ELF64 entry point immediately following the file header and two PHDRs.
+///
+/// Topic: direct ELF bundle verification
 pub(crate) const ENTRY: u64 = HEADER + 2 * PHDR;
+/// Maximum permitted tiny direct-ELF64 executable byte size.
+///
+/// Topic: direct ELF bundle verification
 const MAX_BINARY: u64 = 512;
+/// Bundle files whose SHA-256 digests are recorded in `manifest.txt`.
+///
+/// Topic: direct ELF bundle verification
 const FILES: [&str; 4] = ["program.nym", "proof.lean", "size.lean", "program"];
 
-// ET_DYN with no interpreter, relocation or writable executable segment.
-// The entry uses RIP-relative addressing, so no fixed load address is required.
+/// Emit a position-independent Linux x86-64 `ET_DYN` ELF64 image printing one
+/// verified closed `Value` and exiting `0` iff all bytes were written; called
+/// by `build`, `verify`, and unit tests.
+///
+/// Topic: direct ELF bundle verification
 fn image(value: Value) -> Vec<u8> {
     let payload = format!("{value}\n");
     // write(1, message, payload.len()); exit(0 iff exactly that many bytes written).
@@ -42,6 +63,11 @@ fn image(value: Value) -> Vec<u8> {
     elf(&code)
 }
 
+/// Wrap raw position-independent x86-64 machine code in a minimal `ET_DYN`
+/// ELF64 image with one RX `PT_LOAD` and one RW `PT_GNU_STACK` header; called
+/// across `niyam-cli` direct-ELF emitters (`tiny`, `ai`, `compact`, etc.).
+///
+/// Topic: direct ELF bundle verification
 pub(crate) fn elf(code: &[u8]) -> Vec<u8> {
     let size = ENTRY + code.len() as u64;
 
@@ -84,6 +110,9 @@ pub(crate) fn elf(code: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Parse an unsigned decimal byte budget CLI argument; called by `commands`.
+///
+/// Topic: direct ELF bundle verification
 pub fn budget(arg: &std::ffi::OsStr) -> Result<u64> {
     let s = arg
         .to_str()
@@ -95,13 +124,43 @@ pub fn budget(arg: &std::ffi::OsStr) -> Result<u64> {
         .map_err(|_| "E_BINARY_BUDGET: invalid U64 limit".into())
 }
 
-pub(crate) fn target() -> Result<()> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return Err("E_TARGET: tiny backend requires Linux x86-64".into());
+/// Normalize CRLF and bare CR line endings to canonical LF so direct-ELF bundle
+/// source files (`program.nym`) and manifests reproduce identical bytes across
+/// Windows, macOS, and Linux hosts.
+///
+/// Topic: direct ELF bundle verification
+pub(crate) fn canonical_lf(text: &str) -> String {
+    if !text.contains('\r') {
+        return text.to_owned();
     }
-    Ok(())
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// Read `manifest.txt` and fail closed with `E_MANIFEST` if line endings are
+/// not canonical LF or the leading bundle version line does not match
+/// `expected_version`.
+///
+/// Topic: direct ELF bundle verification
+pub(crate) fn check_manifest_header(dir: &Path, expected_version: &str) -> Result<String> {
+    let text = read_source(&dir.join("manifest.txt"), 4096)
+        .map_err(|_| "E_MANIFEST: missing or unreadable bundle manifest")?;
+    if text.contains('\r') || !text.ends_with('\n') {
+        return Err("E_MANIFEST: manifest must use canonical LF line endings".into());
+    }
+    let version = text.lines().next().unwrap_or("");
+    if version != expected_version {
+        return Err(format!(
+            "E_MANIFEST: unsupported bundle version '{version}' (expected {expected_version})"
+        )
+        .into());
+    }
+    Ok(text)
+}
+
+/// Read a regular tiny ELF64 binary bounded by `MAX_BINARY`; called by `build`
+/// and `verify`.
+///
+/// Topic: direct ELF bundle verification
 pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     regular_file(path, MAX_BINARY)?;
     let mut data = Vec::new();
@@ -114,6 +173,10 @@ pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Render the canonical LF `niyam-tiny-v1` manifest with SHA-256 digests for
+/// `FILES`; called by `build` and `verify`.
+///
+/// Topic: direct ELF bundle verification
 fn manifest(dir: &Path, length: usize, budget: u64) -> Result<String> {
     let mut s = format!(
         "niyam-tiny-v1\nverification=source-model-and-exact-byte-count\nbackend=direct-elf-constant-result-trusted\nlean=4.19.0-6caaee842e94\ntarget=x86_64-linux\nbytes={length}\nbudget={budget}\n"
@@ -124,15 +187,20 @@ fn manifest(dir: &Path, length: usize, budget: u64) -> Result<String> {
     Ok(s)
 }
 
+/// Build a portable direct-ELF64 constant-result bundle, enforcing independent
+/// ELF64 header/segment/non-WX/budget invariants, Lean binary-size proof, and
+/// canonical LF serialization across all host platforms.
+///
+/// Topic: direct ELF bundle verification
 pub fn build(proof: &CheckedProof, budget: u64) -> Result<PathBuf> {
-    target()?;
     let image = image(proof.value());
+    niyam_proof::validate_direct_elf64(&image, budget)?;
     let size_proof = niyam_proof::check_binary_size(&image, budget)?;
     let root = PathBuf::from("target/niyam");
     fs::create_dir_all(&root)?;
     let stage = Scratch::create(&root, ".tiny-stage")?;
     let dir = stage.path();
-    fs::write(dir.join("program.nym"), proof.source())?;
+    fs::write(dir.join("program.nym"), canonical_lf(proof.source()))?;
     fs::write(dir.join("proof.lean"), proof.text())?;
     fs::write(dir.join("size.lean"), size_proof)?;
     let path = dir.join("program");
@@ -161,19 +229,28 @@ pub fn build(proof: &CheckedProof, budget: u64) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// Independently verify a direct-ELF64 tiny bundle fail-closed across all host
+/// platforms: check manifest version/LF header, source proof replay, ELF64
+/// layout invariants, exact regenerated bytes, size certificate, and digests.
+///
+/// Topic: direct ELF bundle verification
 pub fn verify(dir: &Path, budget: u64) -> Result<()> {
-    target()?;
+    let recorded_manifest = check_manifest_header(dir, "niyam-tiny-v1")?;
     let source = read_source(&dir.join("program.nym"), 65_536)?;
+    if source.contains('\r') {
+        return Err("E_BUNDLE: program.nym must use canonical LF line endings".into());
+    }
     let proof = niyam_proof::check_source(&source)?;
     let expected = image(proof.value());
     let actual = bytes(&dir.join("program"))?;
     if expected != actual {
         return Err("E_BINARY: executable differs from regenerated bytes".into());
     }
+    niyam_proof::validate_direct_elf64(&actual, budget)?;
     let size = niyam_proof::check_binary_size(&actual, budget)?;
     if read_source(&dir.join("proof.lean"), 262_144)? != proof.text()
         || read_source(&dir.join("size.lean"), 4096)? != size
-        || read_source(&dir.join("manifest.txt"), 4096)? != manifest(dir, actual.len(), budget)?
+        || recorded_manifest != manifest(dir, actual.len(), budget)?
     {
         return Err("E_BUNDLE: tiny proof, budget or manifest mismatch".into());
     }
@@ -183,6 +260,10 @@ pub fn verify(dir: &Path, budget: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Verify exact byte length, ELF64 headers, W^X segment flags, and embedded
+    /// payloads for representative `U64` and `Bool` values.
+    ///
+    /// Topic: tests
     #[test]
     fn exact_image_layout_and_payload() {
         let a = image(Value::U64(42));
@@ -197,10 +278,51 @@ mod tests {
         assert_eq!(image(Value::U64(u64::MAX)).len(), 240);
         assert!(image(Value::Bool(false)).ends_with(b"false\n"));
     }
+    /// Verify `budget` rejects empty, signed, suffixed, and overflowing inputs.
+    ///
+    /// Topic: tests
     #[test]
     fn invalid_budgets() {
         for invalid in ["", "-1", "+1", "1kb", "18446744073709551616"] {
             assert!(budget(std::ffi::OsStr::new(invalid)).is_err());
         }
+    }
+
+    /// Verify direct-ELF images satisfy `validate_direct_elf64`, `canonical_lf`
+    /// strips CR/CRLF deterministically, and `check_manifest_header` rejects
+    /// CRLF, missing trailing LF, and stale bundle versions with `E_MANIFEST`.
+    ///
+    /// Topic: tests
+    #[test]
+    fn elf64_invariants_canonical_lf_and_manifest_header_checks() {
+        let img = image(Value::U64(42));
+        let layout = niyam_proof::validate_direct_elf64(&img, 222).unwrap();
+        assert_eq!(layout.file_size, 222);
+        assert_eq!(layout.entry, ENTRY);
+        assert_eq!(
+            niyam_proof::validate_direct_elf64(&img, 221)
+                .unwrap_err()
+                .code,
+            "E_BINARY_BUDGET"
+        );
+        assert_eq!(canonical_lf("a\r\nb\rc\n"), "a\nb\nc\n");
+
+        let scratch = Scratch::create(&std::env::temp_dir(), "niyam-tiny-hdr").unwrap();
+        let dir = scratch.path();
+        fs::write(dir.join("manifest.txt"), "niyam-tiny-v1\nbytes=222\n").unwrap();
+        assert!(check_manifest_header(dir, "niyam-tiny-v1").is_ok());
+        assert!(
+            check_manifest_header(dir, "niyam-tiny-v2")
+                .unwrap_err()
+                .to_string()
+                .contains("E_MANIFEST")
+        );
+        fs::write(dir.join("manifest.txt"), "niyam-tiny-v1\r\nbytes=222\r\n").unwrap();
+        assert!(
+            check_manifest_header(dir, "niyam-tiny-v1")
+                .unwrap_err()
+                .to_string()
+                .contains("E_MANIFEST")
+        );
     }
 }

@@ -64,19 +64,71 @@ real model sizes additionally include scales, embeddings and metadata.
 
 ## Verification boundary
 
-Eight generic Lean theorems cover admitted contribution bounds,
-row bounds, ordered append/reduction, pre-correction pair bounds,
-the correction identity, corrected pair bounds, i32 result safety,
-and tile index bounds. They currently use standard Lean axioms
-(propext, Quot.sound and/or Classical.choice); the generated concrete
-shape-and-layout certificate is axiom-free. AI1 explicitly pins the
-expected reports and rejects sorryAx/new axioms; strict profiles'
-axiom-free policy is unchanged. The abstract model does not prove
-the template's x86 instructions, CPUID, memory accesses, system calls,
-source parsing or emitter; this is not a full native safety proof.
-Exact regenerated ELF and source-bound proof must match, even if
-someone changes the binary and refreshes its manifest hash.
-External authorship still requires a signature/trusted source.
+Eight generic Lean `4.19.0` theorems in `proofs/TernaryKernel.lean`
+(`namespace NiyamTernary`) cover admitted contribution bounds, row bounds,
+ordered append/reduction, pre-correction pair bounds, the correction identity,
+corrected pair bounds, i32 result safety, and tile index bounds:
+
+- `[propext]` only (1): `NiyamTernary.dot_append`.
+- `[propext, Quot.sound]` (2): `NiyamTernary.pair_correction`, `NiyamTernary.tiled_column`.
+- `[propext, Classical.choice, Quot.sound]` (5): `NiyamTernary.contribution_bound`,
+  `NiyamTernary.dot_bound`, `NiyamTernary.pair_safe`,
+  `NiyamTernary.corrected_pair_bound`, `NiyamTernary.row_word_safe`.
+
+The generated concrete shape-and-layout certificate
+`NiyamGenerated.program_ok` (emitted by `crates/niyam-proof/src/ternary.rs`) is
+**axiom-free**. `validate_lean_output_policy` pins all 9 exact `#print axioms`
+report lines (1 axiom-free + 8 `NiyamTernary.*` lines) and rejects `sorry`,
+`sorryAx`, and any unlisted axiom unconditionally; strict compiler profiles'
+axiom-free policy is unchanged.
+
+### Execution-layer split and `r10` role
+
+AI1 serves as the packed-kernel baseline for the internally selected `r10`
+**experimental synthetic ternary inference** workload (paired with the
+`AI_MODEL.md` `NYMMDL01` synthetic checkpoint baseline and indexed
+`benchmarks/ternary-session.rs` `stream-*`/`stream-fixed-*` modes via
+`benchmarks/ternary-sparse.rs` `main`).
+
+- **Not compiler-generated scalar Niyam code:** `crates/niyam-cli/src/ai.rs`
+  patches 9 bounded `u32` metadata fields into the hand-authored x86-64
+  template (`crates/niyam-cli/src/ai/ternary.S` / `ternary.hex`); it is not
+  lowered from ordinary `.nym` scalar IR.
+- **Standalone Rust host wrappers:** The `AI2`–`AI10+` benchmarks
+  (`benchmarks/ternary-sparse.rs`, `benchmarks/ternary-session.rs`,
+  `benchmarks/ternary-parallel.rs`, `benchmarks/ternary-tune.rs`,
+  `benchmarks/pack5-simd.rs`, `benchmarks/ternary-transformer.rs`) are
+  separate Rust host harnesses outside the Cargo workspace. Do not report
+  their throughput as compiler-generated Niyam speed.
+- **Non-claims:** AI1 is not production trained-model serving, GGUF/safetensors
+  compatibility, BitNet/llama.cpp parity, full machine-code verification, or
+  natural-language quality evidence.
+
+### Trusted computing base and negative fail-closed rejections
+
+The following remain explicitly in the **TCB**:
+- Host Rust wrappers and standalone SIMD/AVX2/VNNI/VBMI intrinsics
+  (`benchmarks/pack5-simd.rs`, `benchmarks/ternary-parallel.rs`,
+  `benchmarks/ternary-sparse.rs`).
+- Hand-authored x86-64 template instruction semantics, CPUID/OSXSAVE/XCR0
+  checks, AVX2/ISA semantics, `mmap`/`munmap`/syscall ABI, and OS loader.
+- Allocator and OS thread scheduling (for multi-worker `r10` session modes),
+  source parsing, metadata patching, emitter, `rustc`/linker, and Lean kernel.
+- For `AI9`/`AI10` layers built alongside AI1: `f32` rounding, INT8 KV
+  quantization error, and unauthenticated checkpoint provenance.
+
+**Negative fail-closed rejection requirements:** reject malformed
+`kernel ternary_matvec` syntax (`E_AI_SYNTAX`), invalid dispatch modes
+(`E_AI_MODE`), out-of-range shapes/alignment/repeats (`E_AI_SHAPE`), invalid
+2-bit weight code `3` (or out-of-range 5-trit codes `243..255` and nonzero
+final-trit padding in pack5/session modes), truncated or trailing stdin bytes,
+forged AI kernel bundle/proof hashes or mutated ELF images even when manifest
+digests are recomputed, missing or unpinned `NIYAM_LEAN`, and any `sorryAx` or
+unlisted axiom in Lean checker output.
+
+Exact regenerated ELF and source-bound proof must match, even if someone
+changes the binary and refreshes its manifest hash. External authorship still
+requires a signature/trusted source.
 
 ## Measurements and next milestones
 
@@ -86,13 +138,15 @@ reference. The 1,046-byte file contains both scalar and AVX2 paths,
 does not include the model or certificate. No claim about model
 accuracy, complete tokens/second or BitNet/llama.cpp speed is made.
 
-AI2: externally comparable kernel formats, ARM/AVX-512/VNNI,
-multi-core scheduling, stronger per-instruction and lane proof,
-blocked/prefill matrix-matrix and cache-aware layout.
-AI3: quantization/scales, embeddings, normalization, attention,
-RoPE, bounded KV cache, stable softmax reference and tokenizer.
-AI4: import a permitted real ternary model, validate layer outputs
-and logits against an established runtime, deterministic decoding,
-then benchmark actual token throughput, RSS and model accuracy.
-AI5: speculative decoding only with a tested target-model
-acceptance algorithm; compare memory overhead and throughput.
+Per owner decision, `m1` (`M1`, `M2`, `M8`) and `m2` (`r7`, `r9`) remain marked
+done while managed Linux x86-64 native ELF execution (`r7` `M6`–`M7`) and
+pinned Linux P1 hardware telemetry (`>= 15` samples, `r9` `E1`–`E6`) remain
+tracked prerequisites before final `r10` gate closeout and `M3`–`M5`. See
+[docs/ROADMAP.md](docs/ROADMAP.md), [docs/VERIFICATION.md](docs/VERIFICATION.md),
+and [docs/SECURITY.md](docs/SECURITY.md).
+
+AI2–AI10 research notes live in `AI_RESEARCH.md`, `AI_SIMD.md`,
+`AI_BLOCKED.md`, `AI_SPARSE.md`, `AI_PARALLEL.md`, `AI_TUNING.md`,
+`AI_SESSION.md`, `AI_TRANSFORMER.md`, and `AI_MODEL.md`. Future real
+trained-model format conversion, verified lowering, speculative decoding, and
+external parity benchmarking remain planned.
